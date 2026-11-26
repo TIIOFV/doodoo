@@ -1,36 +1,31 @@
 'use client';
 
-import { ArrowLeft, ArrowRight, CheckCheck, Eye, EyeOff, Headset, Info, Loader2, Lock, Mail, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCheck, ChevronDown, Eye, EyeOff, Headset, Info, Loader2, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { BrandBadge, heroGridStyle, HeroOrbitalArt, heroSurfaceStyle, primaryActionStyle } from './components/BrandMark';
-import { useTheme } from './contexts/ThemeContext';
+import { BrandBadge, heroGridStyle, DooDooWatermark, heroSurfaceStyle, primaryActionStyle } from './components/BrandMark';
 import { environment } from './lib/environment';
 import { supabase } from './lib/supabase';
 
-const themes = [
-  { id: 'light', name: 'Claro', color: '#2563eb', border: '#1d4ed8' },
-  { id: 'dark', name: 'Escuro', color: '#0f172a', border: '#475569' },
-  { id: 'ocean', name: 'Oceano', color: '#0284c7', border: '#0369a1' },
-  { id: 'nature', name: 'Natureza', color: '#16a34a', border: '#15803d' },
-  { id: 'sunset', name: 'Pôr do Sol', color: '#dc2626', border: '#b91c1c' },
-  { id: 'amethyst', name: 'Ametista', color: '#9333ea', border: '#7e22ce' },
-  { id: 'aurora', name: 'Aurora', color: '#0d9488', border: '#0f766e' },
-  { id: 'solar', name: 'Solar', color: '#f59e0b', border: '#d97706' },
-  { id: 'coral', name: 'Coral', color: '#e11d48', border: '#be123c' },
-  { id: 'graphite', name: 'Grafite', color: '#52525b', border: '#3f3f46' },
-];
+const CORPORATE_DOMAINS = ['@iofv.com', '@cevipe.com'] as const;
+type CorporateDomain = typeof CORPORATE_DOMAINS[number];
+
+function splitCorporateEmail(value: string) {
+  const match = value.trim().match(/^([^\s@]+)(@[^\s@]+)$/);
+  const domain = CORPORATE_DOMAINS.find(item => item === match?.[2].toLowerCase());
+  return match && domain ? { username: match[1], domain } : null;
+}
 
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
+  const [emailDomain, setEmailDomain] = useState<CorporateDomain>('@iofv.com');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const { theme, changeTheme: setTheme } = useTheme();
   const [activeView, setActiveView] = useState<'login' | 'suporte'>('login');
 
   const [isInitializing, setIsInitializing] = useState(true);
@@ -63,8 +58,14 @@ export default function LoginPage() {
       try {
         const saved = localStorage.getItem('doodoo_remember_email');
         if (saved) {
-          setEmail(saved);
-          setRememberMe(true);
+          const corporate = splitCorporateEmail(saved);
+          if (corporate) {
+            setEmail(corporate.username);
+            setEmailDomain(corporate.domain);
+            setRememberMe(true);
+          } else {
+            setError('O e-mail lembrado usa outro domínio. Digite seu usuário e escolha o domínio corporativo.');
+          }
         }
       } catch {
         /* Optional preference. */
@@ -100,9 +101,15 @@ export default function LoginPage() {
     e.preventDefault();
     if (loading) return;
 
+    const username = email.trim().toLowerCase();
+    if (!username || /[\s@]/.test(username)) {
+      setError('Digite somente o usuário antes do @ e selecione o domínio corporativo.');
+      return;
+    }
+
     setLoading(true);
     setError('');
-    const cleanEmail = email.trim();
+    const cleanEmail = username + emailDomain;
 
     try {
       const { data, error: signInError } = await supabase.auth.signInWithPassword({
@@ -112,11 +119,10 @@ export default function LoginPage() {
 
       if (signInError) throw signInError;
 
-      if (rememberMe) {
-        localStorage.setItem('doodoo_remember_email', cleanEmail);
-      } else {
-        localStorage.removeItem('doodoo_remember_email');
-      }
+      try {
+        if (rememberMe) localStorage.setItem('doodoo_remember_email', cleanEmail);
+        else localStorage.removeItem('doodoo_remember_email');
+      } catch { /* Remembering the address is optional and must not prevent login. */ }
 
       if (data.session) router.push('/dashboard');
     } catch {
@@ -142,7 +148,7 @@ export default function LoginPage() {
         }}
       />
 
-      {/* PAINEL ESQUERDO INSTITUCIONAL (Desktop - Iris v2 Split Layout) */}
+      {/* PAINEL DE IDENTIDADE DO DOO DOO */}
       <aside
         className="hidden lg:flex lg:w-[46%] xl:w-[45%] flex-col justify-between p-11 xl:p-14 relative overflow-hidden text-white select-none"
         style={heroSurfaceStyle}
@@ -150,9 +156,9 @@ export default function LoginPage() {
         <div className="absolute inset-0 pointer-events-none" style={heroGridStyle} />
         <div
           className="absolute -bottom-24 -right-24 w-[440px] h-[440px] pointer-events-none"
-          style={{ color: 'var(--hero-orbital, #93c5fd)' }}
+          style={{ color: 'var(--brand-watermark, #93c5fd)' }}
         >
-          <HeroOrbitalArt className="w-full h-full" />
+          <DooDooWatermark className="w-full h-full" />
         </div>
 
         {/* Brand Header */}
@@ -192,9 +198,9 @@ export default function LoginPage() {
         <div className="absolute inset-0 pointer-events-none opacity-80" style={heroGridStyle} />
         <div
           className="absolute -bottom-20 -right-16 w-60 h-60 pointer-events-none"
-          style={{ color: 'var(--hero-orbital, #93c5fd)' }}
+          style={{ color: 'var(--brand-watermark, #93c5fd)' }}
         >
-          <HeroOrbitalArt className="w-full h-full" />
+          <DooDooWatermark className="w-full h-full" />
         </div>
         <div className="relative z-10 flex items-center gap-3">
           <BrandBadge size="sm" />
@@ -258,32 +264,48 @@ export default function LoginPage() {
                       className="text-xs font-semibold mb-1.5 block"
                       style={{ color: 'var(--text-main)' }}
                     >
-                      E-mail corporativo
+                      Usuário corporativo
                     </label>
-                    <div className="relative">
+                    <div className="login-email-control flex items-center min-w-0 rounded-xl border focus-within:ring-2 overflow-hidden" style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)', '--tw-ring-color': 'var(--tab-active)' } as React.CSSProperties}>
                       <Mail
-                        className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        className="w-4 h-4 ml-3.5 flex-shrink-0 pointer-events-none"
                         style={{ color: 'var(--text-muted)' }}
                       />
                       <input
                         id="email"
-                        type="email"
-                        autoComplete="email"
+                        name="username"
+                        type="text"
+                        autoComplete="username"
+                        autoCapitalize="none"
+                        spellCheck={false}
                         inputMode="email"
-                        placeholder="nome@empresa.com"
+                        placeholder="usuario"
+                        aria-describedby="corporate-email-help"
+                        pattern="[^\s@]+"
                         disabled={loading}
-                        className="w-full pl-10 pr-4 py-3 text-[16px] md:text-sm font-medium rounded-xl border focus:outline-none focus:ring-2 transition-all disabled:opacity-50"
+                        className="min-w-0 flex-1 w-full pl-2.5 pr-2 py-3 text-[16px] md:text-sm font-medium bg-transparent outline-none disabled:opacity-50"
                         style={{
                           backgroundColor: 'var(--bg-input)',
-                          borderColor: 'var(--border-input)',
                           color: 'var(--text-main)',
-                          '--tw-ring-color': 'var(--tab-active)',
                         } as React.CSSProperties}
                         value={email}
-                        onChange={(e) => setEmail(e.target.value)}
+                        onChange={(e) => {
+                          const value = e.target.value.trim();
+                          const corporate = splitCorporateEmail(value);
+                          setEmail(corporate ? corporate.username : value);
+                          if (corporate) setEmailDomain(corporate.domain);
+                          setError(value.includes('@') && !corporate ? 'Use @iofv.com ou @cevipe.com, selecionando o domínio ao lado.' : '');
+                        }}
                         required
                       />
+                      <div className="relative flex-shrink-0 border-l" style={{ borderColor: 'var(--border-input)' }}>
+                        <select aria-label="Domínio corporativo" value={emailDomain} disabled={loading} onChange={(event) => { setEmailDomain(event.target.value as CorporateDomain); setError(''); }} className="appearance-none bg-transparent pl-2.5 pr-7 py-3 text-[13px] font-semibold outline-none cursor-pointer" style={{ color: 'var(--text-main)' }}>
+                          {CORPORATE_DOMAINS.map(domain => <option key={domain} value={domain}>{domain}</option>)}
+                        </select>
+                        <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+                      </div>
                     </div>
+                    <p id="corporate-email-help" className="text-xs mt-2 leading-relaxed" style={{ color: 'var(--text-muted)' }}>Digite seu usuário. O domínio completa seu e-mail automaticamente.</p>
                   </div>
 
                   <div>
@@ -439,35 +461,6 @@ export default function LoginPage() {
           </div>
         </div>
 
-        {/* Barra discreta de Tema Visual */}
-        <footer className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
-          <span
-            className="text-[11px] font-semibold uppercase tracking-wider"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            Tema Visual
-          </span>
-          <div className="flex flex-wrap items-center justify-center gap-2.5">
-            {themes.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTheme(t.id)}
-                className={`w-[18px] h-[18px] rounded-full transition-transform duration-200 cursor-pointer ${
-                  theme === t.id ? 'scale-110 ring-2 ring-offset-2' : 'hover:scale-110 opacity-75 hover:opacity-100'
-                }`}
-                style={{
-                  backgroundColor: t.color,
-                  border: `1px solid ${t.border}`,
-                  '--tw-ring-color': t.color,
-                  '--tw-ring-offset-color': 'var(--bg-page)',
-                } as React.CSSProperties}
-                title={t.name}
-                aria-label={`Mudar para o tema ${t.name}`}
-              />
-            ))}
-          </div>
-        </footer>
       </main>
     </div>
   );

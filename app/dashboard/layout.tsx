@@ -1,9 +1,11 @@
 'use client';
 import { BrandBadge, primaryActionStyle } from '../components/BrandMark';
-import { EmptyState, LoadingState, panelStyle, ThemeSelect } from '../components/ui';
-import { useTheme } from '../contexts/ThemeContext';
+import { EmptyState, LoadingState, panelStyle } from '../components/ui';
 import { gameLabel, type GameKind } from '../lib/chatGames';
 import type { UserStatusType } from '../lib/chatPresence';
+import { startChatMessageRecovery } from '../lib/chatMessageRecovery';
+import { chatNotification } from '../lib/chatNotification';
+import type { MessageRow } from '../lib/models';
 import {
   getDesktopNotificationPermission,
   requestDesktopNotificationPermission,
@@ -19,7 +21,9 @@ import './portal-mobile.css';
 import { useAgendaNotifications } from './useAgendaNotifications';
 import { useMobileViewport } from './useMobileViewport';
 import { PortalPresenceContext, usePortalPresence } from './usePortalPresence';
+import { PortalAccessContext } from './PortalAccessContext';
 import { useTaskNotifications } from './useTaskNotifications';
+import MobileNavigation, { ConnectionStatus } from './MobileNavigation';
 
 import type { Session } from '@supabase/supabase-js';
 import {
@@ -44,7 +48,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 type RoleType = 'administrador' | 'gestor' | 'coordenador' | 'supervisor' | 'analista' | 'colaborador';
@@ -135,7 +139,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   useMobileViewport();
   const pathname = usePathname();
   const router = useRouter();
-  const { theme, changeTheme } = useTheme();
 
   const [feedback, setFeedback] = useState<{ title: string; desc: string } | null>(null);
   useEffect(() => {
@@ -176,10 +179,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   const [currentUser, setCurrentUser] = useState<DBProfile | null>(null);
   const [allowedTabs, setAllowedTabs] = useState<string[]>([]);
+  const portalAccess = useMemo(() => currentUser ? { profile: currentUser, allowed: allowedTabs } : null, [currentUser, allowedTabs]);
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const sessionId = session?.user.id;
   const [accessVersion, setAccessVersion] = useState(0);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [chatNotificationSyncFailed, setChatNotificationSyncFailed] = useState(false);
   useTaskNotifications(currentUser?.user_id === sessionId ? currentUser : null, allowedTabs.includes('tarefas'));
   useAgendaNotifications(currentUser?.user_id === sessionId ? currentUser : null, allowedTabs.includes('agenda'));
   const portalPresence = usePortalPresence(currentUser?.user_id === sessionId ? currentUser : null, allowedTabs.includes('chat'));
@@ -202,11 +207,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     borderBottom: '1px solid var(--border-input)',
     backdropFilter: 'blur(12px)',
   };
-  const glassBottomNav = {
-    backgroundColor: 'var(--bg-card)',
-    borderTop: '1px solid var(--border-input)',
-  };
-
   useEffect(() => startServerClockSync(), []);
 
   useEffect(() => {
@@ -258,49 +258,22 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     const load = async () => {
       if (!sessionId) return;
       try {
-        const { data: profile, error: profileError } = await supabase
-          .from('doodoo_perfis')
-          .select('*')
-          .eq('user_id', sessionId)
-          .maybeSingle();
-        if (profileError || !profile || profile.status === 'bloqueado') throw new Error('Acesso indisponível');
-        const { data: permissions, error } = await supabase.from('doodoo_permissoes').select('*');
+        const [profileResult, permissionResult] = await Promise.all([
+          supabase.from('doodoo_perfis').select('*').eq('user_id', sessionId).maybeSingle(),
+          supabase.from('doodoo_permissoes').select('*'),
+        ]);
+        const { data: profile, error: profileError } = profileResult;
+        const { data: permissions, error } = permissionResult;
+        if (profileError || !profile || profile.status === 'bloqueado') throw new Error('Access unavailable');
         if (error) throw error;
+        if (!active) return;
         const tabs = (permissions || [])
           .filter((p) => p.cargos_permitidos?.includes(profile.cargo) || p.usuarios_permitidos?.includes(profile.user_id))
           .map((p) => p.aba_key.replace('tarefas_todas', 'tarefas').replace('tarefas_minha', 'tarefas'));
-        const { data: channels } = await supabase.from('doodoo_canais').select('id,nome,is_direct,membros');
-        if (!active) return;
-        const myChannels = (channels || []).filter((c) =>
-          c.membros?.some((m: { user_id: string }) => m.user_id === profile.user_id)
-        );
-        meusCanaisRef.current = myChannels.map((c) => c.id);
-        channelMetaRef.current = new Map(
-          myChannels.map((c) => [c.id, { id: c.id, nome: c.nome || 'Canal', is_direct: c.is_direct }])
-        );
-
-        let initialUnreadChat = 0;
-        if (tabs.includes('chat') && myChannels.length > 0) {
-          const sevenDaysAgo = new Date();
-          sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-          const { data: recentMsgs } = await supabase
-            .from('doodoo_mensagens')
-            .select('canal_id,sender_id,metadata')
-            .gte('created_at', sevenDaysAgo.toISOString());
-          if (!active) return;
-          const myIds = new Set(meusCanaisRef.current);
-          initialUnreadChat = (recentMsgs || []).filter((m) => {
-            if (!myIds.has(m.canal_id) || m.sender_id === profile.user_id) return false;
-            const meta = m.metadata as { deleted?: boolean; lidoPor?: string[] } | null;
-            if (meta?.deleted) return false;
-            return !(Array.isArray(meta?.lidoPor) && meta.lidoPor.includes(profile.nome));
-          }).length;
-        }
-
         setAllowedTabs(Array.from(new Set(tabs)));
         setCurrentUser(profile as DBProfile);
         setAuthError(false);
-        setUnreadChatCount(initialUnreadChat);
+
         setFeedback(null);
         try {
           const saved = JSON.parse(localStorage.getItem('doodoo_notificacoes:' + profile.user_id) || '[]');
@@ -340,58 +313,73 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     if (!currentUser || currentUser.user_id !== sessionId) return;
     let listening = true;
 
-    const refreshMyChannelsAndUnread = async () => {
-      if (!allowedTabs.includes('chat')) return;
-      const { data } = await supabase.from('doodoo_canais').select('id,nome,is_direct,membros');
-      if (!listening || !data) return;
-      const mine = data.filter((c) => c.membros?.some((m: { user_id: string }) => m.user_id === currentUser.user_id));
-      meusCanaisRef.current = mine.map((c) => c.id);
-      channelMetaRef.current = new Map(mine.map((c) => [c.id, { id: c.id, nome: c.nome || 'Canal', is_direct: c.is_direct }]));
-      if (!window.location.pathname.startsWith('/dashboard/conversas')) {
-        const sevenDaysAgo = serverNowDate();
-        sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-        const { data: recentMsgs } = await supabase
-          .from('doodoo_mensagens')
-          .select('canal_id,sender_id,metadata')
-          .gte('created_at', sevenDaysAgo.toISOString());
-        if (!listening || !recentMsgs) return;
-        const myIds = new Set(meusCanaisRef.current);
-        const count = recentMsgs.filter((m) => {
-          if (!myIds.has(m.canal_id) || m.sender_id === currentUser.user_id) return false;
-          const meta = m.metadata as { deleted?: boolean; lidoPor?: string[] } | null;
-          if (meta?.deleted) return false;
-          return !(Array.isArray(meta?.lidoPor) && meta.lidoPor.includes(currentUser.nome));
-        }).length;
-        setUnreadChatCount(count);
-      }
+    // Keeping a chat open must not prevent messages from reaching the alert center.
+    // Store independently of native popups/sounds, which have their own focus rules.
+    const recordChatNotice = (title: string, desc: string, link: string, eventKey: string, sentAt?: string) => {
+      if (!listening) return;
+      setNotifications(previous => previous.some(notice => notice.eventKey === eventKey) ? previous : [
+        { id: createNotificationId(), title, desc, link, eventKey, time: formatPortalTime(sentAt || serverNowDate()), unread: true },
+        ...previous,
+      ].slice(0, 30));
     };
 
-    // Unique topic per mount avoids Strict Mode / re-render async removeChannel() teardown collisions.
-    const globalListener = supabase
-      .channel(`doodoo_global_network_${currentUser.user_id}_${crypto.randomUUID()}`)
-      .on(
-        'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'doodoo_perfis', filter: 'user_id=eq.' + currentUser.user_id },
-        (payload) => {
-          if (
-            ['cargo', 'setor', 'status', 'nome'].some(
-              (field) => field in payload.new && payload.new[field] !== currentUser[field as keyof DBProfile]
-            )
-          ) {
-            setCurrentUser(null);
-            setAccessVersion((v) => v + 1);
-          } else if ('avatar_url' in payload.new)
-            setCurrentUser((prev) => (prev ? { ...prev, avatar_url: payload.new.avatar_url } : prev));
-        }
-      )
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'doodoo_permissoes' }, () => {
-        setAccessVersion((v) => v + 1);
-      });
+    let channelRefresh: Promise<string[] | undefined> | null = null;
+    let channelsCheckedAt = 0;
+    let unreadCheckedAt = 0;
+    let unreadRefreshing = false;
+    const refreshUnread = async () => {
+      if (unreadRefreshing || Date.now() - unreadCheckedAt < 30000 || window.location.pathname.startsWith('/dashboard/conversas')) return;
+      unreadRefreshing = true;
+      try {
+        const ids = [...meusCanaisRef.current];
+        if (!ids.length) { if (listening) setUnreadChatCount(0); return; }
+        const sevenDaysAgo = serverNowDate(); sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+        const { data, error } = await supabase.from('doodoo_mensagens').select('canal_id,sender_id,metadata')
+          .in('canal_id', ids).neq('sender_id', currentUser.user_id).gte('created_at', sevenDaysAgo.toISOString());
+        if (!listening || error || !data) return;
+        unreadCheckedAt = Date.now();
+        setUnreadChatCount(data.filter(m => !m.metadata?.deleted && !m.metadata?.lidoPor?.includes(currentUser.nome)).length);
+      } finally { unreadRefreshing = false; }
+    };
+    const refreshMyChannelsAndUnread = async (force = false): Promise<string[] | undefined> => {
+      if (!allowedTabs.includes('chat')) return;
+      if (force) { channelsCheckedAt = 0; unreadCheckedAt = 0; }
+      if (channelRefresh) return channelRefresh;
+      if (Date.now() - channelsCheckedAt < 30000) {
+        void refreshUnread();
+        return meusCanaisRef.current;
+      }
+      channelRefresh = (async () => {
+        const { data, error } = await supabase.from('doodoo_canais').select('id,nome,is_direct,membros');
+        if (!listening || error || !data) return;
+        const mine = data.filter(c => c.membros?.some((m: { user_id: string }) => m.user_id === currentUser.user_id));
+        meusCanaisRef.current = mine.map(c => c.id);
+        channelMetaRef.current = new Map(mine.map(c => [c.id, { id: c.id, nome: c.nome || 'Canal', is_direct: c.is_direct }]));
+        channelsCheckedAt = Date.now();
+        void refreshUnread();
+        return meusCanaisRef.current;
+      })();
+      try { return await channelRefresh; } finally { channelRefresh = null; }
+    };
 
-    if (allowedTabs.includes('chat'))
-      globalListener.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'doodoo_mensagens' }, async (payload) => {
-        const msg = payload.new;
-        if (!msg || msg.sender_id === currentUser.user_id) return;
+    const seenStorageKey = 'doodoo:chat-notified:v1:' + currentUser.user_id;
+    const seenChatMessages = new Set<string>();
+    try {
+      const ids = JSON.parse(localStorage.getItem(seenStorageKey) || '[]');
+      if (Array.isArray(ids)) for (const id of ids) if (typeof id === 'string') seenChatMessages.add(id);
+      const saved = JSON.parse(localStorage.getItem('doodoo_notificacoes:' + currentUser.user_id) || '[]');
+      if (Array.isArray(saved)) for (const item of saved) {
+        const id = typeof item?.eventKey === 'string' ? item.eventKey.match(/^chat(?:-urgent|-buzz|-game)?:(.+)$/)?.[1] : null;
+        if (id) seenChatMessages.add(id);
+      }
+    } catch { /* Memory-only deduplication remains available. */ }
+    const rememberChatMessage = (id: string) => {
+      seenChatMessages.add(id);
+      if (seenChatMessages.size > 1000) seenChatMessages.delete(seenChatMessages.values().next().value!);
+      try { localStorage.setItem(seenStorageKey, JSON.stringify([...seenChatMessages])); } catch { /* Optional cache. */ }
+    };
+    const handleIncomingChatMessage = async (msg: MessageRow, announce = true) => {
+        if (!listening || !msg || msg.sender_id === currentUser.user_id || msg.metadata?.deleted || seenChatMessages.has(msg.id)) return;
 
         // Always verify membership on unknown channels (covers newly created direct/group rooms for ALL message types)
         if (!meusCanaisRef.current.includes(msg.canal_id)) {
@@ -407,7 +395,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           }
         }
 
-        if (!meusCanaisRef.current.includes(msg.canal_id)) return;
+        if (!listening || !meusCanaisRef.current.includes(msg.canal_id) || seenChatMessages.has(msg.id)) return;
+        rememberChatMessage(msg.id);
+        const notice = chatNotification(msg, channelMetaRef.current.get(msg.canal_id));
+        recordChatNotice(notice.title, notice.desc, notice.link, notice.eventKey, msg.created_at);
+        if (!announce) return;
+        window.dispatchEvent(new CustomEvent('doodoo:chat_message_received', { detail: msg }));
         const chanInfo = channelMetaRef.current.get(msg.canal_id);
         const groupLabel = chanInfo && !chanInfo.is_direct ? chanInfo.nome : undefined;
         const whereText = groupLabel ? `no grupo “${groupLabel}”` : 'em conversa direta';
@@ -530,7 +523,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               : msg.tipo === 'event'
                 ? `📅 Convite de reunião: ${(msg.metadata?.eventDetails as { title?: string })?.title || msg.texto}`
                 : msg.texto;
-        const chatLink = `/dashboard/conversas?chatId=${encodeURIComponent(msg.canal_id)}`;
+        const chatLink = link;
 
         if (!window.location.pathname.startsWith('/dashboard/conversas')) {
           setUnreadChatCount((prev) => prev + 1);
@@ -548,25 +541,56 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             eventKey: 'chat:' + msg.id,
             onNavigate: (target) => {
               router.push(target);
-              window.dispatchEvent(new CustomEvent('doodoo:switch_chat', { detail: { chatId: msg.canal_id } }));
+              window.dispatchEvent(new CustomEvent('doodoo:switch_chat', { detail: { chatId: msg.canal_id, messageId: msg.id } }));
             },
           });
         }
+    };
+
+    // Unique topic per mount avoids Strict Mode / re-render async removeChannel() teardown collisions.
+    const globalListener = supabase
+      .channel(`doodoo_global_network_${currentUser.user_id}_${crypto.randomUUID()}`)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'doodoo_perfis', filter: 'user_id=eq.' + currentUser.user_id },
+        (payload) => {
+          if (
+            ['cargo', 'setor', 'status', 'nome'].some(
+              (field) => field in payload.new && payload.new[field] !== currentUser[field as keyof DBProfile]
+            )
+          ) {
+            setCurrentUser(null);
+            setAccessVersion((v) => v + 1);
+          } else if ('avatar_url' in payload.new)
+            setCurrentUser((prev) => (prev && prev.avatar_url !== payload.new.avatar_url ? { ...prev, avatar_url: payload.new.avatar_url } : prev));
+        }
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'doodoo_permissoes' }, () => {
+        setAccessVersion((v) => v + 1);
       });
+
+    if (allowedTabs.includes('chat')) globalListener.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'doodoo_mensagens' }, payload => {
+      void handleIncomingChatMessage(payload.new as MessageRow);
+    });
 
     if (allowedTabs.includes('chat'))
       globalListener.on('postgres_changes', { event: '*', schema: 'public', table: 'doodoo_canais' }, () => {
-        void refreshMyChannelsAndUnread();
+        void refreshMyChannelsAndUnread(true);
       });
 
     globalListener.subscribe();
-    void refreshMyChannelsAndUnread();
+    const recovery = allowedTabs.includes('chat') ? startChatMessageRecovery({
+      client: supabase, userId: currentUser.user_id, userName: currentUser.nome,
+      channelIds: async () => { const ids = await refreshMyChannelsAndUnread(); return listening ? ids : undefined; },
+      receive: handleIncomingChatMessage, status: setChatNotificationSyncFailed,
+    }) : null;
 
     // Instant Realtime Broadcast channel for Spark-style Buzz ("Vibrar tela") so alerts trigger in <100ms
     // across ANY portal page even if postgres_changes experiences WAL lag or reconnection.
     const buzzChannel = allowedTabs.includes('chat')
       ? supabase
           .channel('doodoo:buzz:global', { config: { broadcast: { self: false } } })
+          .on('broadcast', { event: 'message_committed' }, ({ payload }) => { void recovery?.hint(payload?.id); })
           .on('broadcast', { event: 'buzz' }, ({ payload }) => {
             const p = payload as {
               id?: string;
@@ -643,6 +667,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       void buzzChannel.send({ type: 'broadcast', event: 'buzz', payload: detail }).catch(() => {});
     };
 
+    const onMessageCommitted = (event: Event) => {
+      const detail = (event as CustomEvent<{ id?: string }>).detail;
+      if (!buzzChannel || typeof detail?.id !== 'string' || !detail.id) return;
+      void buzzChannel.send({ type: 'broadcast', event: 'message_committed', payload: { id: detail.id } }).catch(() => {});
+    };
+    window.addEventListener('doodoo:chat_message_committed', onMessageCommitted);
+
     const onWindowReturn = () => {
       if (document.visibilityState === 'visible') void refreshMyChannelsAndUnread();
     };
@@ -652,6 +683,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
     return () => {
       listening = false;
+      recovery?.stop();
+      window.removeEventListener('doodoo:chat_message_committed', onMessageCommitted);
       window.removeEventListener('doodoo:send_buzz_broadcast', onSendBuzzBroadcast);
       window.removeEventListener('focus', onWindowReturn);
       document.removeEventListener('visibilitychange', onWindowReturn);
@@ -750,8 +783,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      const isOutsideDesktop = notifRef.current && !notifRef.current.contains(event.target as Node);
-      const isOutsideMobile = mobileNotifRef.current && !mobileNotifRef.current.contains(event.target as Node);
+      const path = event.composedPath();
+      const isOutsideDesktop = notifRef.current && !path.includes(notifRef.current) && !notifRef.current.contains(event.target as Node);
+      const isOutsideMobile = mobileNotifRef.current && !path.includes(mobileNotifRef.current) && !mobileNotifRef.current.contains(event.target as Node);
       if (isOutsideDesktop && isOutsideMobile) setIsNotifOpen(false);
     };
     document.addEventListener('click', handleClickOutside);
@@ -856,6 +890,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </div>
       </div>
 
+      {chatNotificationSyncFailed && <p role="status" className="mx-3 mt-2 text-xs text-[var(--text-muted)]">Não foi possível atualizar os avisos do chat. Tentando novamente…</p>}
+
       {/* Filtros por categoria */}
       <div className="px-2.5 pt-2 pb-1 flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
         {(
@@ -875,6 +911,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <button
               key={tab.id}
               type="button"
+              aria-pressed={active}
               onClick={() => setNotifFilter(tab.id)}
               className="flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1 border"
               style={
@@ -911,7 +948,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           }}
         >
           <span className="text-[11px] leading-snug font-medium" style={{ color: 'var(--text-main)' }}>
-            Receba pop-ups do Windows para tarefas, chat e agenda.
+            Permita alertas do dispositivo para tarefas, chat e agenda.
           </span>
           <button
             type="button"
@@ -922,7 +959,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-white flex-shrink-0 cursor-pointer hover:brightness-105"
             style={primaryActionStyle}
           >
-            Ativar
+            Permitir
           </button>
         </div>
       )}
@@ -941,6 +978,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 }
               }}
               key={n.eventKey ? `${n.eventKey}:${n.id}` : `${n.id}:${index}`}
+              data-notification-key={n.eventKey}
+              data-unread={n.unread}
               onClick={() => handleNotificationClick(n)}
               className="p-3 rounded-xl border cursor-pointer transition-colors hover:brightness-[0.98]"
               style={
@@ -1006,8 +1045,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     } catch {
       /* Never block sign-out. */
     }
-    await supabase.auth.signOut();
-    router.replace('/');
+    try {
+      const result = await supabase.auth.signOut();
+      // This SDK can clear the local session even when remote revocation fails.
+      // Confirm the local outcome so a successful exit never gets stuck on an expired-session screen.
+      const remaining = await supabase.auth.getSession();
+      if (remaining.error || remaining.data.session) throw remaining.error || result.error || new Error('Sign-out not confirmed');
+      router.replace('/');
+    } catch {
+      portalPresence.retry();
+      setFeedback({ title: 'Não foi possível sair', desc: 'Confira sua conexão e tente novamente.' });
+    }
   };
 
   const handleIrisRedirect = async () => {
@@ -1068,6 +1116,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const isSettingsActive = pathname.startsWith('/dashboard/configuracoes');
 
   return (
+    <PortalAccessContext.Provider value={portalAccess}>
     <PortalPresenceContext.Provider value={portalPresence}>
       <div
         data-chat-open={hideBottomNavOnMobile}
@@ -1097,14 +1146,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             document.body
           )}
 
-        {/* SIDEBAR DESKTOP — IRIS GESTÃO V2 STYLE */}
+        {/* DOO DOO NAVIGATION */}
         <aside
           className={`${
             isCollapsed ? 'w-[78px]' : 'w-[258px]'
           } hidden lg:flex flex-col transition-all duration-300 relative z-40 flex-shrink-0 border-r`}
           style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-input)' }}
         >
-          {/* Toggle Recolher/Expandir discreto (estilo Iris v2) */}
+          {/* Recolher/expandir menu */}
           <button
             type="button"
             aria-label={isCollapsed ? 'Expandir menu' : 'Recolher menu'}
@@ -1128,10 +1177,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 <div className="min-w-0">
                   <div className="flex items-baseline gap-1 leading-none">
                     <span className="font-extrabold text-[15px] tracking-tight" style={{ color: 'var(--text-main)' }}>
-                      DOO
+                      Doo
                     </span>
                     <span className="font-extrabold text-[15px] tracking-tight" style={{ color: 'var(--tab-active)' }}>
-                      DOO
+                      Doo
                     </span>
                   </div>
                   <p
@@ -1145,7 +1194,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </Link>
           </div>
 
-          {/* Ambiente / Setor Ativo (card estilo Módulo Ativo do Iris v2) */}
+          {/* Ambiente / setor ativo */}
           {!isCollapsed && (
             <div className="px-4 pb-3">
               <div
@@ -1180,7 +1229,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </div>
           )}
 
-          {/* Botão Notificações destacado + Popover (estilo Iris v2) */}
+          {/* Botão Notificações destacado + Popover */}
           <div className={`px-4 pb-3 relative`} ref={notifRef}>
             <button
               type="button"
@@ -1343,7 +1392,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </button>
           </nav>
 
-          {/* Rodapé do Usuário + Sair do Sistema (estilo Iris v2) */}
+          {/* Rodapé do Usuário + Sair do Sistema */}
           <div className="p-4 mt-auto border-t space-y-3" style={{ borderColor: 'var(--border-input)' }}>
             <div className={`flex items-center ${isCollapsed ? 'justify-center' : 'gap-3'}`}>
               <div className="relative flex-shrink-0">
@@ -1408,13 +1457,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <header
             className={`portal-page-header relative z-20 shrink-0 min-h-[60px] items-center justify-between px-4 md:px-8 transition-colors duration-300 ${
-              hideBottomNavOnMobile ? 'hidden' : isImmersivePage ? 'hidden lg:flex' : 'flex'
+              hideBottomNavOnMobile ? 'hidden' : pathname.startsWith('/dashboard/tarefas') ? 'hidden lg:flex' : 'flex'
             }`}
             style={headerStyle}
           >
-            <div className="flex min-w-0 items-center gap-3">
+            <div className="portal-header-identity flex min-w-0 items-center gap-3">
               {/* Marca compacta no Mobile */}
-              <div className="lg:hidden flex items-center gap-2.5 min-w-0">
+              <div className="portal-mobile-brand lg:hidden flex items-center gap-2.5 min-w-0">
                 <BrandBadge size="sm" />
               </div>
 
@@ -1436,18 +1485,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               </div>
             </div>
 
-            <div className="flex items-center gap-3" ref={mobileNotifRef}>
-              <div className="hidden sm:block">
-                <ThemeSelect value={theme} onChange={changeTheme} />
-              </div>
-
+            <div className="portal-header-actions flex items-center gap-3" ref={mobileNotifRef}>
+              <Link href="/dashboard/configuracoes" aria-label="Meu perfil" className="portal-mobile-profile lg:hidden" aria-current={isSettingsActive ? 'page' : undefined}>{currentUser.avatar_url ? <img src={currentUser.avatar_url} alt="" /> : <span>{getInitials(currentUser.nome)}</span>}</Link>
               <div className="lg:hidden relative">
                 <button
                   type="button"
                   aria-label="Notificações"
                   aria-expanded={isNotifOpen}
                   onClick={toggleNotifPanel}
-                  className="p-2.5 rounded-xl cursor-pointer border relative transition-colors"
+                  className="portal-mobile-alerts p-2.5 rounded-xl cursor-pointer border relative transition-colors"
                   style={{
                     backgroundColor: 'var(--bg-card)',
                     borderColor: 'var(--border-input)',
@@ -1477,6 +1523,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </div>
           </header>
 
+          <ConnectionStatus />
+
           <main
             data-immersive={isImmersivePage}
             className={`portal-content flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-y-auto overscroll-contain ${
@@ -1496,90 +1544,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             )}
           </main>
 
-          {/* BOTTOM NAVIGATION (MOBILE PWA) */}
-          <nav
-            className={`portal-bottom-nav lg:hidden fixed bottom-0 left-0 right-0 z-50 flex items-center justify-around pb-safe pt-1.5 px-2 transition-transform duration-300 ${
-              hideBottomNavOnMobile ? 'translate-y-full opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'
-            }`}
-            style={glassBottomNav}
-          >
-            {mainNav.map((item) => {
-              const isActive = item.path === '/dashboard' ? pathname === '/dashboard' : pathname.startsWith(item.path);
-              return (
-                <Link
-                  key={item.name}
-                  href={item.path}
-                  aria-current={isActive ? 'page' : undefined}
-                  className="relative flex flex-col items-center justify-center px-1 py-1.5 min-w-0 flex-1 h-14 cursor-pointer transition-transform active:scale-95"
-                >
-                  <span
-                    className="flex items-center justify-center w-10 h-7 rounded-full mb-0.5 transition-colors"
-                    style={
-                      isActive
-                        ? { backgroundColor: 'color-mix(in srgb, var(--tab-active) 12%, transparent)' }
-                        : undefined
-                    }
-                  >
-                    <item.icon
-                      className="w-[20px] h-[20px] transition-colors"
-                      style={{ color: isActive ? 'var(--tab-active)' : 'var(--text-muted)' }}
-                    />
-                  </span>
-                  <span
-                    className={`text-[10px] tracking-normal transition-colors ${isActive ? 'font-semibold' : 'font-medium'}`}
-                    style={{ color: isActive ? 'var(--tab-active)' : 'var(--text-muted)' }}
-                  >
-                    {item.name.split(' ')[0]}
-                  </span>
-                  {item.badge && (
-                    <span
-                      className="absolute top-1 right-2 min-w-[15px] h-[15px] px-1 rounded-full bg-red-500 text-white text-[9px] font-semibold flex items-center justify-center border-2"
-                      style={{ borderColor: 'var(--bg-card)' }}
-                    >
-                      {item.badge}
-                    </span>
-                  )}
-                </Link>
-              );
-            })}
-
-            <Link
-              href="/dashboard/configuracoes"
-              aria-current={isSettingsActive ? 'page' : undefined}
-              className="relative flex flex-col items-center justify-center px-1 py-1.5 min-w-0 flex-1 h-14 cursor-pointer transition-transform active:scale-95"
-            >
-              <span
-                className="flex items-center justify-center w-10 h-7 rounded-full mb-0.5 transition-colors"
-                style={
-                  isSettingsActive
-                    ? { backgroundColor: 'color-mix(in srgb, var(--tab-active) 12%, transparent)' }
-                    : undefined
-                }
-              >
-                {currentUser.avatar_url ? (
-                  <img
-                    src={currentUser.avatar_url}
-                    alt="Perfil"
-                    className="w-[20px] h-[20px] rounded-full object-cover border"
-                    style={{ borderColor: isSettingsActive ? 'var(--tab-active)' : 'var(--border-input)' }}
-                  />
-                ) : (
-                  <Settings
-                    className="w-[20px] h-[20px]"
-                    style={{ color: isSettingsActive ? 'var(--tab-active)' : 'var(--text-muted)' }}
-                  />
-                )}
-              </span>
-              <span
-                className={`text-[10px] tracking-normal ${isSettingsActive ? 'font-semibold' : 'font-medium'}`}
-                style={{ color: isSettingsActive ? 'var(--tab-active)' : 'var(--text-muted)' }}
-              >
-                Perfil
-              </span>
-            </Link>
-          </nav>
+          <MobileNavigation items={mainNav} pathname={pathname} hidden={hideBottomNavOnMobile} profile={currentUser} openIris={handleIrisRedirect} irisEnabled={environment === 'shared'} signOut={handleLogout} />
         </div>
       </div>
     </PortalPresenceContext.Provider>
+    </PortalAccessContext.Provider>
   );
 }

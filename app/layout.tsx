@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { ThemeProvider } from './contexts/ThemeContext';
+import { PwaProvider } from './components/PwaProvider';
 import './globals.css';
 
 export const viewport: Viewport = {
@@ -40,7 +41,7 @@ export default function RootLayout({
       </head>
       <body>
         <ThemeProvider>
-          {children}
+          <PwaProvider>{children}</PwaProvider>
         </ThemeProvider>
       </body>
     </html>

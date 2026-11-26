@@ -1,20 +1,20 @@
 'use client';
 import './settings-workspace.css';
 import NotificationPreferences from './NotificationPreferences';
+import { usePortalAccess } from '../PortalAccessContext';
 
 import { useHydrated } from '@/app/lib/useHydrated';
 import ModalShell from '../ModalShell';
 import { useDialogAction } from '../useDialogAction';
 import {useRecordActions} from '../useRecordActions';
 
-import { heroGridStyle, HeroOrbitalArt, heroSurfaceStyle, primaryActionStyle } from '@/app/components/BrandMark';
+import { heroGridStyle, DooDooWatermark, heroSurfaceStyle, primaryActionStyle } from '@/app/components/BrandMark';
 import { inputStyle, Notice, panelStyle } from '@/app/components/ui';
 import { messageOf,notify,requireResult } from '@/app/lib/domain';
 import { formatPortalDateTime } from '@/app/lib/serverClock';
 import type { ChannelRow,MessageRow,PermissionRow } from '@/app/lib/models';
-import JSZip from 'jszip';
-import { Activity,Archive,Bell,ChevronLeft,ChevronRight,Database,DownloadCloud,Loader2,Lock,Plus,Save,Search,Settings,Shield,Tags,Trash2,Unlock,UserPlus,Users } from 'lucide-react';
-import { useCallback,useEffect,useMemo,useState } from 'react';
+import { Activity,Archive,Bell,Check,ChevronLeft,ChevronRight,Database,DownloadCloud,Loader2,Lock,Palette,Plus,Save,Search,Settings,Shield,Tags,Trash2,Unlock,UserPlus,Users } from 'lucide-react';
+import { useCallback,useEffect,useMemo,useRef,useState } from 'react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { atomicWrites } from '../../lib/environment';
 import { createRegistrationClient,supabase } from '../../lib/supabase';
@@ -118,6 +118,11 @@ const saveTextOrZip = (blob: Blob, filename: string) => {
 };
 
 export default function ConfiguracoesPage() {
+  const { profile: portalProfile } = usePortalAccess();
+  const initialized = useRef(false);
+  const loadedSections = useRef(new Map<string, number>());
+  const [loadingSection, setLoadingSection] = useState<string | null>(null);
+
   const dialogAction = useDialogAction();
   const permissionActions=useRecordActions();
   const { theme, changeTheme } = useTheme();
@@ -145,6 +150,7 @@ export default function ConfiguracoesPage() {
   const [pendingRegistration, setPendingRegistration] = useState<{id:string;email:string}|null>(null);
 
   const [activeTab, setActiveTab] = useState<'geral' | 'usuarios' | 'permissoes' | 'categorias' | 'notificacoes' | 'logs'>('geral');
+  const sectionLoading = loadingSection === activeTab;
   const [logTab, setLogTab] = useState<'sistema' | 'retencao'>('sistema');
 
   const isAdmin = currentUser?.cargo === 'administrador';
@@ -185,6 +191,20 @@ export default function ConfiguracoesPage() {
   const [isPurgingGlobal, setIsPurgingGlobal] = useState(false);
 
   const [isUpdatingPrivacy, setIsUpdatingPrivacy] = useState(false);
+  const [avatarDraft, setAvatarDraft] = useState('');
+  const [savedAvatarUrl, setSavedAvatarUrl] = useState('');
+  const [profileFeedback, setProfileFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const [userStatusFilter, setUserStatusFilter] = useState<'todos' | 'ativos' | 'bloqueados'>('todos');
+  const [teamLoadFailed, setTeamLoadFailed] = useState(false);
+  const [isReloadingTeam, setIsReloadingTeam] = useState(false);
+  const profileIsDirty = avatarDraft.trim() !== savedAvatarUrl;
+
+  useEffect(() => {
+    if (!profileIsDirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [profileIsDirty]);
 
   const [confirmModal, setConfirmModal] = useState<{
     isOpen: boolean; title: string; message: string; onConfirm: () => void; isDestructive?: boolean;
@@ -240,20 +260,24 @@ export default function ConfiguracoesPage() {
   };
 
   useEffect(() => {
+    if (Date.now() - (loadedSections.current.get(activeTab) || 0) < 30000) return;
+    let active = true;
     const fetchSettingsData = async () => {
       try {
-        setIsLoading(true);
-        const { data: { session } } = await supabase.auth.getSession();
-        if (!session?.user) { setAuthError(true); return; }
-
-        const { data: perfilAtual } = await supabase.from('doodoo_perfis').select('*').eq('user_id', session.user.id).single();
-
+        const first = !initialized.current;
+        setIsLoading(first);
+        setLoadingSection(activeTab);
+        const perfilAtual = portalProfile;
         if (perfilAtual) {
-          setCurrentUser(perfilAtual as DBProfile);
-
+          if (first) {
+            setCurrentUser(perfilAtual);
+            setAvatarDraft(perfilAtual.avatar_url || '');
+            setSavedAvatarUrl(perfilAtual.avatar_url || '');
+            initialized.current = true;
+          }
           const isLideranca = perfilAtual.cargo === 'administrador' || perfilAtual.cargo === 'gestor' || perfilAtual.cargo === 'coordenador';
           const isMasterAdmin = perfilAtual.cargo === 'administrador';
-          if(isLideranca){
+          if(isLideranca && first){
             try{
               const pending=JSON.parse(localStorage.getItem('doodoo:registration:'+perfilAtual.user_id)||'null');
               if(pending&&typeof pending.email==='string'&&typeof pending.id==='string'&&/^[a-f0-9-]{36}$/i.test(pending.id)){
@@ -265,13 +289,16 @@ export default function ConfiguracoesPage() {
           }
 
           const [todosPerfis, permissoesDb, catsDb, logsDb, canaisAdmin] = await Promise.all([
-            isLideranca ? safeFetch((isMasterAdmin ? supabase.from('doodoo_perfis').select('*') : supabase.from('doodoo_perfis').select('*').eq('setor',perfilAtual.setor)).order('nome',{ascending:true})) : Promise.resolve([perfilAtual]),
-            isLideranca ? safeFetch(supabase.from('doodoo_permissoes').select('*').order('aba_key', { ascending: true })) : Promise.resolve(null),
-            isLideranca ? safeFetch(supabase.from('doodoo_tarefas_categorias').select('*').order('created_at', { ascending: true })) : Promise.resolve(null),
-            isMasterAdmin ? safeFetch(supabase.from('doodoo_logs').select('*').order('created_at', { ascending: false }).limit(500)) : Promise.resolve(null),
-            isMasterAdmin ? safeFetch(supabase.from('doodoo_canais').select('id, nome, is_group, is_direct, membros').order('is_group', { ascending: false }).order('nome', { ascending: true })) : Promise.resolve(null)
+            isLideranca && (activeTab === 'usuarios' || activeTab === 'permissoes') ? safeFetch((isMasterAdmin ? supabase.from('doodoo_perfis').select('*') : supabase.from('doodoo_perfis').select('*').eq('setor',perfilAtual.setor)).order('nome',{ascending:true})) : Promise.resolve(null),
+            isLideranca && activeTab === 'permissoes' ? safeFetch(supabase.from('doodoo_permissoes').select('*').order('aba_key', { ascending: true })) : Promise.resolve(null),
+            isLideranca && activeTab === 'categorias' ? safeFetch(supabase.from('doodoo_tarefas_categorias').select('*').order('created_at', { ascending: true })) : Promise.resolve(null),
+            isMasterAdmin && activeTab === 'logs' ? safeFetch(supabase.from('doodoo_logs').select('*').order('created_at', { ascending: false }).limit(500)) : Promise.resolve(null),
+            isMasterAdmin && activeTab === 'logs' ? safeFetch(supabase.from('doodoo_canais').select('id, nome, is_group, is_direct, membros').order('is_group', { ascending: false }).order('nome', { ascending: true })) : Promise.resolve(null)
           ]);
 
+          if (!active) return;
+          loadedSections.current.set(activeTab, Date.now());
+          if (activeTab === 'usuarios' || activeTab === 'permissoes') setTeamLoadFailed(isLideranca && todosPerfis === null);
           if (todosPerfis) setCompanyUsers(todosPerfis as DBProfile[]);
 
           if (permissoesDb) {
@@ -321,30 +348,59 @@ export default function ConfiguracoesPage() {
           setAuthError(true);
         }
       } catch {
-        setAuthError(true);
+        if (active) setAuthError(true);
       } finally {
-        setIsLoading(false);
+        if (active) { setIsLoading(false); setLoadingSection(null); }
       }
     };
 
-    fetchSettingsData();
-  }, [notifyBell]);
+    void fetchSettingsData();
+    return () => { active = false; };
+  }, [notifyBell, activeTab, portalProfile]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentUser || isSaving) return;
+    if (!currentUser || isSaving || !profileIsDirty) return;
+    const nextAvatarUrl = avatarDraft.trim();
+    if (nextAvatarUrl && !/^https?:\/\//i.test(nextAvatarUrl)) {
+      setProfileFeedback({ kind: 'error', text: 'Use um endereço de imagem que comece com https:// ou http://.' });
+      return;
+    }
     setIsSaving(true);
+    setProfileFeedback(null);
     try {
-      const { data, error } = await supabase.from('doodoo_perfis').update({ avatar_url: currentUser.avatar_url }).eq('user_id', currentUser.user_id).select('*').single();
+      const { data, error } = await supabase.from('doodoo_perfis').update({ avatar_url: nextAvatarUrl || null }).eq('user_id', currentUser.user_id).select('*').single();
       if (error) throw error;
       if (!data) throw new Error('O banco não confirmou a atualização do perfil.');
+      setSavedAvatarUrl(data.avatar_url || '');
+      setAvatarDraft(data.avatar_url || '');
+      setCurrentUser(previous => previous ? { ...previous, avatar_url: data.avatar_url || '' } : previous);
+      setProfileFeedback({ kind: 'success', text: 'Foto de perfil salva. Sua alteração já foi confirmada.' });
       notifyBell('Perfil atualizado', 'A foto do perfil foi salva.');
       void registerLog('Perfil Atualizado', 'Atualizou a foto de perfil.');
       setCompanyUsers(prev => prev.map(u => u.user_id === currentUser.user_id ? { ...u, avatar_url: data.avatar_url } : u));
     } catch (error) {
+      setProfileFeedback({ kind: 'error', text: 'Não foi possível salvar sua foto. Suas alterações continuam aqui para tentar novamente.' });
       notifyBell('Perfil não salvo', describeDatabaseFailure(error));
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleReloadTeam = async () => {
+    if (!currentUser || !isManager || isReloadingTeam) return;
+    setIsReloadingTeam(true);
+    try {
+      let query = supabase.from('doodoo_perfis').select('*');
+      if (!isAdmin) query = query.eq('setor', currentUser.setor);
+      const { data, error } = await query.order('nome', { ascending: true });
+      if (error || !data) throw error || new Error('Equipe indisponível.');
+      setCompanyUsers(data as DBProfile[]);
+      setTeamLoadFailed(false);
+    } catch {
+      setTeamLoadFailed(true);
+    } finally {
+      setIsReloadingTeam(false);
     }
   };
 
@@ -583,6 +639,7 @@ export default function ConfiguracoesPage() {
         notifyBell('Sem mensagens', 'Nenhuma mensagem visível para exportar.');
         return;
       }
+      const { default: JSZip } = await import('jszip');
       const zip = new JSZip();
       const grouped = allMsgs.reduce<Record<string, MessageRow[]>>((acc, row) => {
         (acc[row.canal_id] ||= []).push(row);
@@ -730,11 +787,17 @@ export default function ConfiguracoesPage() {
 
 
   const searchedUsers = useMemo(() => {
-    return companyUsers.filter(u => u.nome.toLowerCase().includes(userSearch.toLowerCase()) || u.setor.toLowerCase().includes(userSearch.toLowerCase()));
-  }, [companyUsers, userSearch]);
+    const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR');
+    const search = normalize(userSearch.trim());
+    return companyUsers.filter(user => {
+      const matchesStatus = userStatusFilter === 'todos' || (userStatusFilter === 'bloqueados' ? user.status === 'bloqueado' : user.status !== 'bloqueado');
+      return matchesStatus && normalize(`${user.nome} ${user.email} ${user.setor}`).includes(search);
+    });
+  }, [companyUsers, userSearch, userStatusFilter]);
 
-  const totalPages = Math.ceil(searchedUsers.length / ITEMS_PER_PAGE);
-  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
+  const totalPages = Math.max(1, Math.ceil(searchedUsers.length / ITEMS_PER_PAGE));
+  const userPage = Math.min(currentPage, totalPages);
+  const startIndex = (userPage - 1) * ITEMS_PER_PAGE;
   const currentUsers = searchedUsers.slice(startIndex, startIndex + ITEMS_PER_PAGE);
 
   const usersWithExceptions = useMemo(() => {
@@ -797,7 +860,7 @@ export default function ConfiguracoesPage() {
     activeTab === 'geral'
       ? 'Personalize sua aparência, foto de perfil e consulte seus dados corporativos.'
       : activeTab === 'notificacoes'
-        ? 'Gerencie alertas no Windows, som do portal, digitação e privacidade no chat.'
+        ? 'Ajuste alertas do dispositivo, som do portal, digitação e privacidade no chat.'
         : activeTab === 'usuarios'
           ? 'Cadastre colaboradores, ajuste cargos, setores e controle o acesso à plataforma.'
           : activeTab === 'permissoes'
@@ -862,6 +925,7 @@ export default function ConfiguracoesPage() {
               </div>
               <button
                 type="button"
+                aria-pressed={activeTab === 'geral'}
                 onClick={() => setActiveTab('geral')}
                 className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] transition-all cursor-pointer ${
                   activeTab === 'geral' ? 'text-white font-semibold' : 'font-medium hover:bg-[var(--surface-hover)]'
@@ -873,6 +937,7 @@ export default function ConfiguracoesPage() {
               </button>
               <button
                 type="button"
+                aria-pressed={activeTab === 'notificacoes'}
                 onClick={() => setActiveTab('notificacoes')}
                 className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] transition-all cursor-pointer ${
                   activeTab === 'notificacoes' ? 'text-white font-semibold' : 'font-medium hover:bg-[var(--surface-hover)]'
@@ -891,6 +956,7 @@ export default function ConfiguracoesPage() {
                   </div>
                   <button
                     type="button"
+                    aria-pressed={activeTab === 'usuarios'}
                     onClick={() => setActiveTab('usuarios')}
                     className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] transition-all cursor-pointer ${
                       activeTab === 'usuarios' ? 'text-white font-semibold' : 'font-medium hover:bg-[var(--surface-hover)]'
@@ -902,6 +968,7 @@ export default function ConfiguracoesPage() {
                   </button>
                   <button
                     type="button"
+                    aria-pressed={activeTab === 'permissoes'}
                     onClick={() => setActiveTab('permissoes')}
                     className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] transition-all cursor-pointer ${
                       activeTab === 'permissoes' ? 'text-white font-semibold' : 'font-medium hover:bg-[var(--surface-hover)]'
@@ -913,6 +980,7 @@ export default function ConfiguracoesPage() {
                   </button>
                   <button
                     type="button"
+                    aria-pressed={activeTab === 'categorias'}
                     onClick={() => setActiveTab('categorias')}
                     className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] transition-all cursor-pointer ${
                       activeTab === 'categorias' ? 'text-white font-semibold' : 'font-medium hover:bg-[var(--surface-hover)]'
@@ -933,6 +1001,7 @@ export default function ConfiguracoesPage() {
                   </div>
                   <button
                     type="button"
+                    aria-pressed={activeTab === 'logs'}
                     onClick={() => setActiveTab('logs')}
                     className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] transition-all cursor-pointer ${
                       activeTab === 'logs' ? 'text-white font-semibold' : 'font-medium hover:bg-[var(--surface-hover)]'
@@ -947,30 +1016,6 @@ export default function ConfiguracoesPage() {
             </div>
           </div>
 
-          <div className="p-4 border-t flex flex-col items-center justify-center flex-shrink-0" style={{ borderColor: 'var(--border-input)' }}>
-            <span className="text-[10px] font-bold uppercase tracking-[0.12em] mb-3" style={{ color: 'var(--text-muted)' }}>
-              Tema da Interface
-            </span>
-            <div className="grid grid-cols-5 gap-2.5">
-              {themes.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => changeTheme(t.id)}
-                  style={{
-                    width: '20px',
-                    height: '20px',
-                    backgroundColor: t.color,
-                    border: `1px solid ${t.border}`,
-                    boxShadow: theme === t.id ? `0 0 0 2px var(--bg-card), 0 0 0 4px ${t.border}` : '0 1px 3px rgba(0,0,0,0.14)',
-                  }}
-                  className={`rounded-full transition-transform duration-200 cursor-pointer ${theme === t.id ? 'scale-110' : 'opacity-80 hover:opacity-100 hover:scale-110'}`}
-                  title={t.name}
-                  aria-label={`Tema ${t.name}`}
-                />
-              ))}
-            </div>
-          </div>
         </aside>
 
         {/* ÁREA DE CONTEÚDO PRINCIPAL */}
@@ -979,14 +1024,14 @@ export default function ConfiguracoesPage() {
           <header className="settings-header flex flex-col sm:flex-row sm:items-center justify-between gap-4 flex-shrink-0" style={heroSurfaceStyle}>
             <div className="settings-header-grid" style={heroGridStyle} aria-hidden="true" />
             <div className="settings-header-art" aria-hidden="true">
-              <HeroOrbitalArt className="w-full h-full" />
+              <DooDooWatermark className="w-full h-full" />
             </div>
             <div className="relative z-10 min-w-0">
-              <p className="settings-header-eyebrow">Painel de Controle</p>
+              <p className="settings-header-eyebrow">Doo Doo · Configurações</p>
               <h2 className="font-bold tracking-tight text-white">
                 {activeTab === 'geral' && 'Meu Perfil'}
                 {activeTab === 'usuarios' && 'Controle de Colaboradores'}
-                {activeTab === 'permissoes' && 'Permissões e Exceções VIP'}
+                {activeTab === 'permissoes' && 'Permissões e acessos'}
                 {activeTab === 'categorias' && 'Categorias das Tarefas'}
                 {activeTab === 'notificacoes' && 'Notificações e privacidade'}
                 {activeTab === 'logs' && 'Auditoria de Sistema & Dados'}
@@ -994,16 +1039,20 @@ export default function ConfiguracoesPage() {
               <p className="settings-header-sub">{activeTabSubtitle}</p>
             </div>
             <div className="relative z-10 flex items-center gap-3 flex-shrink-0">
-              {activeTab === 'geral' && (
-                <button
-                  type="button"
-                  onClick={handleSaveProfile}
-                  disabled={isSaving}
-                  className="settings-save-btn px-5 py-2.5 rounded-xl text-sm font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70"
-                >
-                  {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                  <span>Salvar Alterações</span>
-                </button>
+              {sectionLoading && <p role="status" className="flex items-center gap-2 text-xs py-2" style={{ color: 'var(--text-muted)' }}><Loader2 className="w-3.5 h-3.5 animate-spin" />Carregando esta seção…</p>}
+            {activeTab === 'geral' && (
+                <div className="settings-profile-actions">
+                  <span className="settings-save-state" role="status">{isSaving ? 'Salvando sua foto…' : profileIsDirty ? 'Foto com alteração pendente' : 'Sem alteração pendente'}</span>
+                  <button
+                    type="submit"
+                    form="settings-profile-form"
+                    disabled={isSaving || !profileIsDirty}
+                    className="settings-save-btn px-5 py-2.5 rounded-xl text-sm font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70"
+                  >
+                    {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                    <span>Salvar foto</span>
+                  </button>
+                </div>
               )}
             </div>
           </header>
@@ -1028,6 +1077,7 @@ export default function ConfiguracoesPage() {
               <button
                 key={tab.id}
                 type="button"
+                aria-pressed={activeTab === tab.id}
                 onClick={() => setActiveTab(tab.id as typeof activeTab)}
                 className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
                   activeTab === tab.id ? 'text-white' : 'border'
@@ -1046,15 +1096,20 @@ export default function ConfiguracoesPage() {
           <div className="settings-content min-h-0 min-w-0 flex-1 overflow-y-auto space-y-5 custom-scrollbar">
             {/* MEU PERFIL */}
             {activeTab === 'geral' && (
-              <form onSubmit={handleSaveProfile} className="space-y-5 max-w-3xl">
+              <form id="settings-profile-form" onSubmit={handleSaveProfile} className="settings-profile-form space-y-5 max-w-3xl">
+                <div className="settings-profile-intro">
+                  <span className="settings-profile-monogram" aria-hidden="true">{getInitials(currentUser.nome)}</span>
+                  <div><span className="settings-kicker">Seu espaço no portal</span><h3>{currentUser.nome}</h3><p>{currentUser.setor} · {currentUser.cargo}</p></div>
+                </div>
+                {profileFeedback && <p className="settings-inline-feedback" data-kind={profileFeedback.kind} role={profileFeedback.kind === 'error' ? 'alert' : 'status'}>{profileFeedback.text}</p>}
                 <section className="settings-appearance">
                   <div className="settings-section-title">
                     <span>
-                      <Settings size={19} />
+                      <Palette size={19} />
                     </span>
                     <div>
                       <h3>Aparência do portal</h3>
-                      <p>Escolha o tema que deixa sua rotina mais confortável.</p>
+                      <p>Escolha seu tema. A mudança é aplicada na hora, neste navegador.</p>
                     </div>
                   </div>
                   <label>
@@ -1067,22 +1122,33 @@ export default function ConfiguracoesPage() {
                       ))}
                     </select>
                   </label>
+                  <details className="settings-theme-gallery">
+                    <summary>Comparar os 10 temas<span>Ver prévias</span></summary>
+                  <div className="settings-theme-grid" role="group" aria-label="Escolher aparência do portal">
+                    {themes.map(t => <button key={t.id} type="button" className="settings-theme-option" aria-pressed={theme === t.id} onClick={() => changeTheme(t.id)}>
+                      <span className="settings-theme-preview" data-dark={t.id === 'dark'} style={{ '--theme-swatch': t.id === 'light' ? '#2563eb' : t.color } as React.CSSProperties} aria-hidden="true"><span /><span /><span /></span>
+                      <span className="settings-theme-name">{t.name}{theme === t.id && <Check size={14} aria-hidden="true" />}</span>
+                    </button>)}
+                  </div>
+                  </details>
                 </section>
 
                 <div className="settings-card p-6 rounded-2xl border space-y-5" style={solidCardStyle}>
                   <div className="settings-card-head">
                     <span className="settings-accent-bar" aria-hidden="true" />
                     <h3 className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                      Foto de Perfil (Avatar)
+                      Foto de perfil
                     </h3>
                   </div>
                   <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
                     <div className="relative flex-shrink-0 w-20 h-20">
-                      {currentUser.avatar_url ? (
+                      {avatarDraft.trim() && /^https?:\/\//i.test(avatarDraft.trim()) ? (
                         <>
                           <img
-                            src={currentUser.avatar_url}
-                            alt="Avatar"
+                            key={avatarDraft.trim()}
+                            src={avatarDraft.trim()}
+                            alt="Prévia da sua foto de perfil"
+                            referrerPolicy="no-referrer"
                             className="w-20 h-20 rounded-2xl object-cover border relative z-10"
                             style={{ borderColor: 'var(--border-input)' }}
                             onError={(e) => {
@@ -1108,17 +1174,21 @@ export default function ConfiguracoesPage() {
                     </div>
                     <div className="flex-1 w-full">
                       <label htmlFor="field-1" className="text-xs font-semibold block mb-1.5" style={{ color: 'var(--text-muted)' }}>
-                        URL da Imagem
+                        Endereço da imagem
                       </label>
                       <input
                         id="field-1"
                         type="url"
-                        value={currentUser.avatar_url || ''}
-                        onChange={(e) => setCurrentUser((prev) => (prev ? { ...prev, avatar_url: e.target.value } : null))}
+                        value={avatarDraft}
+                        disabled={isSaving}
+                        aria-describedby="settings-avatar-help"
+                        onChange={(e) => { setAvatarDraft(e.target.value); setProfileFeedback(null); }}
                         placeholder="https://exemplo.com/foto.jpg"
                         className="w-full px-3.5 py-3 rounded-xl border text-sm font-medium outline-none focus:border-brand-panel transition-colors"
                         style={solidInputStyle}
                       />
+                      <p id="settings-avatar-help" className="settings-field-help">Cole o link de uma imagem. Deixe vazio para usar suas iniciais e salve a alteração.</p>
+                      {profileIsDirty && <button type="button" className="settings-text-button" disabled={isSaving} onClick={() => { setAvatarDraft(savedAvatarUrl); setProfileFeedback(null); }}>Descartar alteração da foto</button>}
                     </div>
                   </div>
                 </div>
@@ -1138,9 +1208,10 @@ export default function ConfiguracoesPage() {
                         color: 'var(--tab-active)',
                       }}
                     >
-                      Leitura Apenas
+                      Gerenciado pela equipe
                     </span>
                   </div>
+                  <p className="settings-field-help">Para corrigir nome, e-mail, cargo ou setor, entre em contato com a equipe responsável pelo seu cadastro.</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                     <div>
                       <label htmlFor="field-2" className="text-xs font-semibold block mb-1.5" style={{ color: 'var(--text-muted)' }}>
@@ -1203,17 +1274,33 @@ export default function ConfiguracoesPage() {
             {/* GESTÃO DE EQUIPE */}
             {activeTab === 'usuarios' && isManager && (
               <div className="space-y-5 w-full">
+                {teamLoadFailed ? <div className="settings-load-error" role="alert">
+                  <Users size={24} aria-hidden="true" />
+                  <h3>Não foi possível carregar a equipe</h3>
+                  <p>Confira sua conexão e tente novamente para consultar os colaboradores.</p>
+                  <button type="button" onClick={handleReloadTeam} disabled={isReloadingTeam} className="ui-button ui-button-secondary">{isReloadingTeam ? 'Carregando equipe…' : 'Tentar carregar equipe novamente'}</button>
+                </div> : <>
+                <div className="settings-team-summary" role="group" aria-label="Filtrar colaboradores por acesso">
+                  {([
+                    { id: 'todos', label: 'Todos', count: companyUsers.length, icon: Users },
+                    { id: 'ativos', label: 'Acesso ativo', count: companyUsers.filter(user => user.status !== 'bloqueado').length, icon: Unlock },
+                    { id: 'bloqueados', label: 'Bloqueados', count: companyUsers.filter(user => user.status === 'bloqueado').length, icon: Lock },
+                  ] as const).map(filter => <button key={filter.id} type="button" aria-pressed={userStatusFilter === filter.id} onClick={() => { setUserStatusFilter(filter.id); setCurrentPage(1); }}>
+                    <filter.icon size={17} aria-hidden="true" /><span>{filter.label}<strong>{filter.count}</strong></span>
+                  </button>)}
+                </div>
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
                   <div className="relative w-full sm:w-80">
                     <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: 'var(--text-muted)' }} />
                     <input
                       type="text"
+                      aria-label="Pesquisar colaboradores"
                       value={userSearch}
                       onChange={(e) => {
                         setUserSearch(e.target.value);
                         setCurrentPage(1);
                       }}
-                      placeholder="Pesquisar colaborador..."
+                      placeholder="Nome, e-mail ou setor..."
                       className="w-full pl-10 pr-4 py-2.5 rounded-xl border text-sm font-medium outline-none focus:border-brand-panel transition-colors"
                       style={solidCardStyle}
                     />
@@ -1228,8 +1315,12 @@ export default function ConfiguracoesPage() {
                     <span>Novo Colaborador</span>
                   </button>
                 </div>
+                <div className="settings-results-line">
+                  <p role="status">{searchedUsers.length} {searchedUsers.length === 1 ? 'colaborador encontrado' : 'colaboradores encontrados'}</p>
+                  {(userSearch || userStatusFilter !== 'todos') && <button type="button" className="settings-text-button" onClick={() => { setUserSearch(''); setUserStatusFilter('todos'); setCurrentPage(1); }}>Limpar filtros</button>}
+                </div>
 
-                <div className="rounded-2xl border overflow-hidden w-full" style={solidCardStyle}>
+                <div className="settings-team-table rounded-2xl border overflow-hidden w-full" style={solidCardStyle}>
                   <div className="overflow-x-auto w-full custom-scrollbar">
                     <table className="w-full text-left text-xs whitespace-nowrap min-w-[600px]">
                       <thead>
@@ -1247,7 +1338,7 @@ export default function ConfiguracoesPage() {
                         {currentUsers.map((user) => {
                           const isUpdatingThis = updatingUserId === user.id;
                           return (
-                            <tr key={user.id} className={`transition-colors hover:bg-[var(--surface-hover)] ${user.status === 'bloqueado' ? 'opacity-65' : ''}`}>
+                            <tr key={user.id} className="transition-colors hover:bg-[var(--surface-hover)]">
                               <td className="px-5 py-3.5 font-medium flex items-center gap-3">
                                 {isUpdatingThis ? (
                                   <div className="w-9 h-9 rounded-xl flex items-center justify-center border bg-brand-panel/10 border-brand-panel/30">
@@ -1281,13 +1372,14 @@ export default function ConfiguracoesPage() {
                                   </div>
                                 )}
                                 <div className="min-w-0">
-                                  <span className="text-sm font-semibold block">{user.nome}</span>
+                                  <span className="text-sm font-semibold block">{user.nome}{user.id === currentUser.id && <span className="settings-self-badge">Você</span>}</span>
                                   <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                                     {user.email}
                                   </span>
+                                  <span className="settings-user-status" data-blocked={user.status === 'bloqueado'}>{user.status === 'bloqueado' ? 'Acesso bloqueado' : 'Acesso ativo'}</span>
                                 </div>
                               </td>
-                              <td className="px-5 py-3.5 w-[160px]">
+                              <td data-label="Cargo" className="px-5 py-3.5 w-[160px]">
                                 <select
                                   aria-label={'Cargo de ' + user.nome}
                                   value={user.cargo}
@@ -1304,7 +1396,7 @@ export default function ConfiguracoesPage() {
                                   <option value="colaborador">Colaborador</option>
                                 </select>
                               </td>
-                              <td className="px-5 py-3.5 w-[170px]">
+                              <td data-label="Setor" className="px-5 py-3.5 w-[170px]">
                                 <select
                                   aria-label={'Setor de ' + user.nome}
                                   value={user.setor}
@@ -1324,22 +1416,24 @@ export default function ConfiguracoesPage() {
                                 <button
                                   type="button"
                                   onClick={() => handleToggleUserStatus(user.id, user.nome, user.status)}
-                                  disabled={isUpdatingThis}
+                                  disabled={isUpdatingThis || user.id === currentUser.id || (!isAdmin && user.cargo === 'administrador')}
                                   className="p-2 text-brand-panel hover:bg-[var(--surface-hover)] rounded-xl cursor-pointer transition-colors disabled:opacity-70"
                                   aria-label={user.status === 'bloqueado' ? 'Desbloquear Acesso' : 'Bloquear Acesso'}
                                   title={user.status === 'bloqueado' ? 'Desbloquear Acesso' : 'Bloquear Acesso'}
                                 >
                                   {user.status === 'bloqueado' ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                                  <span className="settings-action-label">{user.status === 'bloqueado' ? 'Desbloquear' : 'Bloquear'}</span>
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleDeleteUser(user.id, user.nome)}
-                                  disabled={isUpdatingThis}
+                                  disabled={isUpdatingThis || user.id === currentUser.id || (!isAdmin && user.cargo === 'administrador')}
                                   className="p-2 text-[var(--error-text)] hover:bg-red-500/10 rounded-xl cursor-pointer transition-colors disabled:opacity-70"
                                   aria-label="Excluir Colaborador"
                                   title="Excluir Colaborador"
                                 >
                                   <Trash2 className="w-4 h-4" />
+                                  <span className="settings-action-label">Excluir</span>
                                 </button>
                               </td>
                             </tr>
@@ -1359,14 +1453,14 @@ export default function ConfiguracoesPage() {
                   {totalPages > 1 && (
                     <div className="px-5 py-3.5 border-t flex items-center justify-between" style={{ borderColor: 'var(--border-input)', backgroundColor: 'var(--bg-input)' }}>
                       <span className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-                        Página {currentPage} de {totalPages}
+                        Página {userPage} de {totalPages}
                       </span>
                       <div className="flex gap-1.5">
                         <button
                           type="button"
                           aria-label="Anterior"
-                          onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                          disabled={currentPage === 1}
+                          onClick={() => setCurrentPage(Math.max(1, userPage - 1))}
+                          disabled={userPage === 1}
                           className="p-2 rounded-lg border hover:bg-[var(--surface-hover)] disabled:opacity-35 cursor-pointer transition-colors"
                           style={{ borderColor: 'var(--border-input)', backgroundColor: 'var(--bg-card)' }}
                         >
@@ -1375,8 +1469,8 @@ export default function ConfiguracoesPage() {
                         <button
                           type="button"
                           aria-label="Próximo"
-                          onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                          disabled={currentPage === totalPages}
+                          onClick={() => setCurrentPage(Math.min(totalPages, userPage + 1))}
+                          disabled={userPage === totalPages}
                           className="p-2 rounded-lg border hover:bg-[var(--surface-hover)] disabled:opacity-35 cursor-pointer transition-colors"
                           style={{ borderColor: 'var(--border-input)', backgroundColor: 'var(--bg-card)' }}
                         >
@@ -1386,6 +1480,7 @@ export default function ConfiguracoesPage() {
                     </div>
                   )}
                 </div>
+                </>}
               </div>
             )}
 

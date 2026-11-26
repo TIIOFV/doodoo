@@ -75,23 +75,26 @@ export function showDesktopNotification(options: {
   if (window.Notification.permission !== 'granted') return false;
   if (!readDesktopNotificationEnabled(userId)) return false;
   if (!isAllowedDesktopEventKey(eventKey)) return false;
-  if (eventKey && shownEventKeys.has(eventKey)) return false;
+  const deliveryKey = JSON.stringify([userId || '', eventKey]);
+  if (shownEventKeys.has(deliveryKey)) return false;
 
   try {
-    if (eventKey) {
-      shownEventKeys.add(eventKey);
-      if (shownEventKeys.size > 200) {
-        const first = shownEventKeys.values().next().value;
-        if (first) shownEventKeys.delete(first);
-      }
-    }
     const popup = new window.Notification(title, {
       body: body || 'Você tem uma nova atualização no Doo Doo.',
       icon: '/icon-192.png',
       badge: '/icon-192.png',
       tag: eventKey || undefined,
       requireInteraction: Boolean(requireInteraction),
+      // The portal plays the chosen tone; avoid an extra default system sound.
+      silent: true,
     });
+    // A failed constructor must not suppress the next attempt for this event.
+    shownEventKeys.add(deliveryKey);
+    if (shownEventKeys.size > 200) {
+      const first = shownEventKeys.values().next().value;
+      if (first) shownEventKeys.delete(first);
+    }
+    popup.onerror = () => shownEventKeys.delete(deliveryKey);
     popup.onclick = () => {
       try {
         window.focus();
@@ -111,10 +114,11 @@ export function sendTestDesktopNotification(): boolean {
   if (!isDesktopNotificationSupported() || window.Notification.permission !== 'granted') return false;
   try {
     const popup = new window.Notification('Doo Doo · Teste de notificação', {
-      body: 'Os alertas pop-up do Windows estão ativos para tarefas, chat e agenda.',
+      body: 'Os alertas do Doo Doo estão ativos neste dispositivo para tarefas, chat e agenda.',
       icon: '/icon-192.png',
       badge: '/icon-192.png',
       tag: 'doodoo:desktop-test',
+      silent: true,
     });
     popup.onclick = () => {
       try {

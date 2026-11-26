@@ -6,8 +6,8 @@
   "start_url": "/dashboard",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#4310A8",
+  "background_color": "#f2f3f8",
+  "theme_color": "#2563eb",
   "icons": [
     {
       "src": "/icon-192.png",
@@ -32,6 +32,34 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "categories": [
+    "business",
+    "productivity"
+  ],
+  "shortcuts": [
+    {
+      "name": "Início",
+      "short_name": "Início",
+      "url": "/dashboard",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Chat",
+      "url": "/dashboard/conversas"
+    },
+    {
+      "name": "Agenda",
+      "url": "/dashboard/agenda"
     }
   ]
 }

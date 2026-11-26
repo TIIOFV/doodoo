@@ -34,6 +34,7 @@ export function useAgendaNotifications(
     if (!userId || !name || !sector || !enabled) return;
 
     let active = true;
+    let loading = false;
     let events: AgendaRow[] = [];
     const remindedKey = `doodoo:agenda-reminded:v1:${userId}`;
     const reminded = new Set<string>();
@@ -96,6 +97,9 @@ export function useAgendaNotifications(
     };
 
     const loadEvents = async () => {
+      if (!active || loading) return;
+      loading = true;
+      try {
       const today = portalDayKey(serverNowDate());
       const { data, error } = await supabase
         .from('doodoo_agenda')
@@ -105,6 +109,7 @@ export function useAgendaNotifications(
       if (!active || error || !data) return;
       events = (data as AgendaRow[]).filter(isVisibleToUser);
       checkUpcoming();
+      } finally { loading = false; }
     };
 
     void loadEvents();

@@ -1,9 +1,11 @@
 'use client';
 import './chat-workspace.css';
 import { primaryActionStyle } from '@/app/components/BrandMark';
-import ChatGameModal from './ChatGameModal';
+import dynamic from 'next/dynamic';
+const ChatGameModal = dynamic(() => import('./ChatGameModal'));
 import { useChatTyping } from './useChatTyping';
 import { PortalPresenceContext } from '../usePortalPresence';
+import { usePortalAccess } from '../PortalAccessContext';
 import {
   acceptGameChallenge,
   CHAT_GAMES,
@@ -46,6 +48,7 @@ import {
   Paperclip,
   Pencil,
   Reply,
+  RefreshCw,
   Search,
   Send,
   Smile,
@@ -57,7 +60,8 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { useCallback,useContext,useEffect,useMemo,useRef,useState } from 'react';
+import { Suspense,useCallback,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { supabase } from '../../lib/supabase';
 import { useRecordActions } from '../useRecordActions';
 
@@ -127,6 +131,13 @@ const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '🙏', '✅'];
 const BUZZ_COOLDOWN_MS = 30_000;
 
 export default function ConversasPage() {
+  return <Suspense fallback={<div role="status" className="p-6 text-sm">Carregando conversas…</div>}><ChatWorkspace /></Suspense>;
+}
+
+function ChatWorkspace() {
+  const searchParams = useSearchParams();
+  const routeChatId = searchParams.get('chatId');
+  const routeMessageId = searchParams.get('messageId');
   const dialogAction = useDialogAction();
   const recordActions = useRecordActions();
   const seenMessageIds = useRef(new Set<string>());
@@ -134,7 +145,8 @@ export default function ConversasPage() {
   const directRequests = useRef(new Map<string, Promise<ChannelRow>>());
 
 
-  const [currentUser, setCurrentUser] = useState<DBProfile | null>(null);
+  const { profile: currentUser } = usePortalAccess();
+  const hasLoadedInitialData = useRef(false);
   const [chatConnection,setChatConnection]=useState('Conectando…');
   const [focusedMessageId,setFocusedMessageId]=useState<string|null>(()=>typeof window==='undefined'?null:new URLSearchParams(window.location.search).get('messageId'));
   const focusedScroll=useRef<string|null>(null);
@@ -153,12 +165,19 @@ export default function ConversasPage() {
   const [teamMembers, setTeamMembers] = useState<DBProfile[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [authError, setAuthError] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [messagesError, setMessagesError] = useState(false);
+  const messageRequest = useRef(0);
 
   const [channels, setChannels] = useState<ChatChannel[]>([]);
   const [activeChatId, setChatSelection] = useState<string | null>(null);
   const [activeMessages, setActiveMessages] = useState<Message[]>([]);
   const [chatNotes, setChatNotes] = useState<ChatNote[]>([]);
-  const [newNoteText, setNewNoteText] = useState('');
+  const [noteDrafts, setNoteDrafts] = useState<Record<string,string>>({});
+  const newNoteText = noteDrafts[activeChatId || ''] || '';
+  const setNewNoteText = (value:string) => { const id=activeChatIdRef.current;if(id)setNoteDrafts(prev=>({...prev,[id]:value})); };
   const [photoDraft, setPhotoDraft] = useState<{id:string;value:string}|null>(null);
   const groupPhotoUrl = photoDraft?.id===activeChatId?photoDraft.value:(channels.find(c=>c.id===activeChatId)?.foto_url||'');
   const setGroupPhotoUrl = (value:string) => { if(activeChatId)setPhotoDraft({id:activeChatId,value}); };
@@ -168,31 +187,21 @@ export default function ConversasPage() {
   const imageInputRef = useRef<HTMLInputElement>(null);
   const inputFieldRef = useRef<HTMLTextAreaElement>(null);
   const activeChatIdRef = useRef<string | null>(null);
-  const pendingChatIdRef = useRef<string | null>(null);
   const channelsRef = useRef<ChatChannel[]>([]);
 
-  useEffect(() => { activeChatIdRef.current = activeChatId; }, [activeChatId]);
-  useEffect(() => { channelsRef.current = channels; }, [channels]);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const cId = params.get('chatId');
-      if (cId) pendingChatIdRef.current = cId;
-
-    }
-  }, []);
+  useLayoutEffect(() => { channelsRef.current = channels; }, [channels]);
 
   const [drafts, setDrafts] = useState<Record<string,string>>({});
-  const inputText = drafts[activeChatId || ''] || '';
+  const [editingMessage, setEditingMessage] = useState<{ id: string; text: string } | null>(null);
+  const [editDraft, setEditDraft] = useState('');
+  const inputText = editingMessage ? editDraft : drafts[activeChatId || ''] || '';
   const typing = useChatTyping(currentUser?.user_id, channels, activeChatId);
   const { clearSender: clearTypingSender } = typing;
   const activeTypers = activeChatId ? typing.typers(activeChatId) : [];
   const activeTypersCount = activeTypers.length;
-  const setInputText = (value: React.SetStateAction<string>) => { const id=activeChatIdRef.current;if(id)setDrafts(prev=>({...prev,[id]:typeof value==='function'?value(prev[id]||''):value})); };
+  const setInputText = (value: React.SetStateAction<string>) => { if(editingMessage){setEditDraft(value);return;}const id=activeChatIdRef.current;if(id)setDrafts(prev=>({...prev,[id]:typeof value==='function'?value(prev[id]||''):value})); };
 
   const [replyingTo, setReplyingTo] = useState<ReplyInfo | null>(null);
-  const [editingMessage, setEditingMessage] = useState<{ id: string; text: string } | null>(null);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] = useState<{ url: string; fileName?: string } | null>(null);
   const [buzzCooldownUntil, setBuzzCooldownUntil] = useState<Record<string, number>>({});
@@ -220,11 +229,11 @@ export default function ConversasPage() {
   const [eventDate, setEventDate] = useState('');
   const [eventTime, setEventTime] = useState('15:00');
   const [eventLocation, setEventLocation] = useState('');
-  const setActiveChatId = (action: React.SetStateAction<string|null>) => {
+  const setActiveChatId = useCallback((action: React.SetStateAction<string|null>) => {
     const next = typeof action==='function'?action(activeChatIdRef.current):action;
-    if(next!==activeChatIdRef.current){setUrgentChannelId(null);setMessageSearch('');setAwayFromBottom(false);setReplyingTo(null);setEditingMessage(null);setShowEmojiPicker(false);setShowGamePicker(false);setActiveGameMessageId(null);setActiveMessages([]);setChatNotes([]);stickToBottom.current=true;}
+    if(next!==activeChatIdRef.current){messageRequest.current++;setMessagesLoading(false);setMessagesError(false);setFocusedMessageId(null);focusedScroll.current=null;setIsInfoDrawerOpen(false);setUrgentChannelId(null);setMessageSearch('');setAwayFromBottom(false);setReplyingTo(null);setEditingMessage(null);setShowEmojiPicker(false);setShowGamePicker(false);setActiveGameMessageId(null);setActiveMessages([]);setChatNotes([]);stickToBottom.current=true;}
     activeChatIdRef.current=next;setChatSelection(next);
-  };
+  }, [setIsInfoDrawerOpen, setActiveGameMessageId]);
   const [confirmModal, setConfirmModal] = useState<{ isOpen: boolean; title: string; message: string; onConfirm: () => void; isDestructive?: boolean }>({ isOpen: false, title: '', message: '', onConfirm: () => {}, isDestructive: false });
 
   // 🚀 DECLARAÇÃO DA FUNÇÃO DE NOTIFICAÇÃO
@@ -267,7 +276,7 @@ export default function ConversasPage() {
     const timer=setInterval(()=>void refresh(),30000),visible=()=>{void refresh();};
     window.addEventListener('online',visible);window.addEventListener('focus',visible);document.addEventListener('visibilitychange',visible);
     return()=>{mounted=false;clearInterval(timer);window.removeEventListener('online',visible);window.removeEventListener('focus',visible);document.removeEventListener('visibilitychange',visible);};
-  },[currentUser]);
+  },[currentUser, setActiveChatId]);
 
   const activeChat = useMemo(() => channels.find(c => c.id === activeChatId) || null, [channels, activeChatId]);
 
@@ -292,22 +301,14 @@ export default function ConversasPage() {
   }, [channels, isLoading, currentUser]);
 
   useEffect(() => {
+    let active = true;
     const fetchInitialData = async () => {
       try {
-        setIsLoading(true);
-        const { data: { session } } = await supabase.auth.getSession();
-        let perfilAtual: DBProfile | null = null;
-
-        if (session?.user) {
-          const { data } = await supabase.from('doodoo_perfis').select('*').eq('user_id', session.user.id).maybeSingle();
-          perfilAtual = data;
-        }
-
-        if (!session?.user || !perfilAtual) { setAuthError(true); return; }
-
+        setIsLoading(!hasLoadedInitialData.current);
+        setLoadError(false);
+        setAuthError(false);
+        const perfilAtual = currentUser;
         if (perfilAtual) {
-          setCurrentUser(perfilAtual);
-
           const seteDias = serverNowDate(); seteDias.setDate(seteDias.getDate() - 7);
 
           const [equipeRes, canaisRes, ultimasMsgsRes] = await Promise.all([
@@ -316,6 +317,8 @@ export default function ConversasPage() {
             supabase.from('doodoo_mensagens').select('*').gte('created_at', seteDias.toISOString()).order('created_at', { ascending: false })
           ]);
 
+          if (!active) return;
+          if (equipeRes.error || canaisRes.error || ultimasMsgsRes.error) throw new Error('Chat data unavailable');
           const membersList: DBProfile[] = equipeRes.data || [];
           setTeamMembers(membersList);
           const recentMsgs = ultimasMsgsRes.data || [];
@@ -341,8 +344,6 @@ export default function ConversasPage() {
             }
           }
 
-          const targetId = pendingChatIdRef.current || (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('chatId') : null);
-
           const mappedChannels: ChatChannel[] = rawChannels.map(c => {
             const listaMembros = Array.isArray(c.membros) ? c.membros : [];
             const peer = c.is_direct ? membersList.find((m: DBProfile) => listaMembros.some((mem: Member) => mem.user_id === m.user_id && mem.user_id !== perfilAtual?.user_id)) : null;
@@ -352,7 +353,7 @@ export default function ConversasPage() {
 
             const unreadCount = msgsForThisChannel.filter(m => {
               const lidos = m.metadata?.lidoPor || [];
-              return !lidos.includes(perfilAtual?.nome) && m.sender_id !== perfilAtual?.user_id;
+              return !m.metadata?.deleted && !lidos.includes(perfilAtual?.nome) && m.sender_id !== perfilAtual?.user_id;
             }).length;
 
             let lastMsgText = '';
@@ -417,93 +418,101 @@ export default function ConversasPage() {
             return new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime();
           });
 
+          if (!active) return;
           setChannels(canaisValidos);
+          hasLoadedInitialData.current = true;
 
-          // Por padrão não abre nenhuma conversa automaticamente (estilo WhatsApp Web / Telegram Desktop);
-          // entra diretamente apenas quando há ?chatId=... vindo de uma notificação ou chamada de atenção.
-          setActiveChatId(() => {
-            if (targetId && canaisValidos.some((c) => c.id === targetId)) return targetId;
-            return null;
-          });
 
         } else {
           setAuthError(true);
         }
       } catch (error) {
         console.error("Erro crítico no Chat:", error);
-        setAuthError(true);
+        if (active) setLoadError(true);
       } finally {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       }
     };
-    fetchInitialData();
-  }, [notifyBell]);
+    void fetchInitialData();
+    return () => { active = false; };
+  }, [notifyBell, loadAttempt, currentUser]);
 
-  // 🚀 Dispara evento global para que o layout.tsx esconda a Bottom Nav se estivermos num chat no mobile
+  // Activity preserves drafts, but conversation selection and overlays are transient.
+  useLayoutEffect(() => () => {
+    setActiveChatId(null);
+    setIsGroupModalOpen(false);
+    setIsAddMemberModalOpen(false);
+    setIsEventModalOpen(false);
+    setLightboxImage(null);
+    setConfirmModal(prev => ({ ...prev, isOpen: false }));
+    window.dispatchEvent(new CustomEvent('doodoo:mobile_chat_state', { detail: { isInsideChat: false } }));
+  }, [setActiveChatId]);
+
+  useLayoutEffect(() => {
+    if (isLoading || loadError) return;
+    const target = routeChatId && channelsRef.current.some(c => c.id === routeChatId) ? routeChatId : null;
+    setActiveChatId(target);
+    // Synchronize external URL navigation before paint so the previous conversation never flashes.
+    setFocusedMessageId(target ? routeMessageId : null);
+  }, [routeChatId, routeMessageId, isLoading, loadError, setActiveChatId]);
+
   useEffect(() => {
-     if (typeof window !== 'undefined') {
-        const isMobileChatActive = window.innerWidth < 1024 && activeChatId !== null;
-        window.dispatchEvent(new CustomEvent('doodoo:mobile_chat_state', { detail: { isInsideChat: isMobileChatActive } }));
-     }
+    if (isLoading || loadError || !currentUser || !routeChatId || channelsRef.current.some(c => c.id === routeChatId)) return;
+    let active = true;
+    void (async () => {
+      const { data, error } = await supabase.from('doodoo_canais').select('*').eq('id', routeChatId).maybeSingle();
+      if (!active) return;
+      if (error || !data || !data.membros?.some((m: Member) => m.user_id === currentUser.user_id)) {
+        setActiveChatId(null);
+        notifyBell('Conversa indisponível', 'Não foi possível abrir esta conversa. Confira seu acesso e tente novamente.');
+        window.history.replaceState(null, '', '/dashboard/conversas');
+        return;
+      }
+      const peer = data.is_direct ? data.membros.find((m: Member) => m.user_id !== currentUser.user_id) : null;
+      const mapped: ChatChannel = { id: data.id, name: peer?.name || data.nome, isGroup: data.is_group, isDirect: data.is_direct, sector: data.setor, foto_url: data.foto_url, unread: 0, members: data.membros, updatedAt: data.created_at };
+      setChannels(prev => [...prev.filter(c => c.id !== mapped.id), mapped]);
+      setActiveChatId(mapped.id);
+      setFocusedMessageId(routeMessageId);
+    })();
+    return () => { active = false; };
+  }, [routeChatId, routeMessageId, isLoading, loadError, currentUser, setActiveChatId, notifyBell]);
+
+  useEffect(() => {
+    const sync = () => window.dispatchEvent(new CustomEvent('doodoo:mobile_chat_state', { detail: { isInsideChat: window.innerWidth < 1024 && activeChatIdRef.current !== null } }));
+    sync();
+    window.addEventListener('resize', sync);
+    return () => window.removeEventListener('resize', sync);
   }, [activeChatId]);
 
   useEffect(() => {
-    const handleSwitchChat = async (event: Event) => {
-      const detail = (event as CustomEvent<{chatId:string;messageId?:string;focusInput?:boolean}>).detail;
-      const id=detail.chatId;
-      focusedScroll.current=null;setFocusedMessageId(detail.messageId || null);
-      if (!id) return;
-
-      const focusComposerSoon = () => {
-        if (!detail.focusInput) return;
-        setTimeout(() => {
-          inputFieldRef.current?.focus();
-        }, 120);
-      };
-
-      if (channels.length > 0) {
-        if (channels.some(c => c.id === id)) {
-          setActiveChatId(id);
-          if (typeof window !== 'undefined') window.history.replaceState(null, '', `/dashboard/conversas?chatId=${id}`);
-          focusComposerSoon();
-        } else {
-          const { data: missingChannel } = await supabase.from('doodoo_canais').select('*').eq('id', id).single();
-          if (missingChannel) {
-             const peer = missingChannel.is_direct ? missingChannel.membros.find((m: Member) => m.user_id !== currentUser?.user_id) : null;
-             const peerProfile = teamMembers.find(m => m.user_id === peer?.user_id);
-             const cleanName = peerProfile ? peerProfile.nome : missingChannel.nome;
-
-             const mapped: ChatChannel = {
-                id: missingChannel.id, name: cleanName, isGroup: missingChannel.is_group, isDirect: missingChannel.is_direct, sector: missingChannel.setor,
-                foto_url: missingChannel.foto_url, unread: 0, members: missingChannel.membros, lastMessage: 'Nova conversa iniciada',
-                lastMessageTime: formatPortalTime(serverNowDate()), updatedAt: serverNowIso()
-             };
-             setChannels(prev => [mapped, ...prev.filter(c=>c.id!==mapped.id)].sort((a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()));
-             setActiveChatId(id);
-             if (typeof window !== 'undefined') window.history.replaceState(null, '', `/dashboard/conversas?chatId=${id}`);
-             focusComposerSoon();
-          }
-        }
-      } else {
-        pendingChatIdRef.current = id;
-      }
+    const handleSwitchChat = (event: Event) => {
+      const detail = (event as CustomEvent<{ chatId: string; messageId?: string; focusInput?: boolean }>).detail;
+      if (!detail?.chatId) return;
+      focusedScroll.current = null;
+      const params = new URLSearchParams({ chatId: detail.chatId });
+      if (detail.messageId) params.set('messageId', detail.messageId);
+      window.history.replaceState(null, '', '/dashboard/conversas?' + params);
+      if (detail.focusInput) inputFieldRef.current?.focus();
     };
-
     window.addEventListener('doodoo:switch_chat', handleSwitchChat);
     return () => window.removeEventListener('doodoo:switch_chat', handleSwitchChat);
-  }, [channels, currentUser, teamMembers]);
+  }, []);
 
-  const mergeMetadata = useCallback(async (id:string, transform:(value:MessageMetadata)=>MessageMetadata) => {
+  const mergeMetadata = useCallback(async (id:string, transform:(value:MessageMetadata)=>MessageMetadata, texto?:string) => {
     for(let attempt=0;attempt<3;attempt++){
       const row=requireResult<MessageRow>(await supabase.from('doodoo_mensagens').select('*').eq('id',id).single());
       const before=row.metadata || {};
-      const query=supabase.from('doodoo_mensagens').update({metadata:transform(before)}).eq('id',id);
+      const query=supabase.from('doodoo_mensagens').update({metadata:transform(before),...(texto===undefined?{}:{texto})}).eq('id',id);
       const result=await (row.metadata==null?query.is('metadata',null):query.filter('metadata','eq',JSON.stringify(before))).select('*').maybeSingle();
       if(result.error)throw result.error;if(result.data)return mapDbToMessage(result.data);
     }
     throw new Error('A mensagem foi alterada em outra sessão. Tente novamente.');
   },[]);
   const fetchMessagesForActiveChannel = useCallback((channelId: string) => {
+    const request = ++messageRequest.current;
+    const startedAt = serverNowMs();
+    setMessagesLoading(true);
+    setMessagesError(false);
     const seteDias = serverNowDate();
     seteDias.setDate(seteDias.getDate() - 7);
 
@@ -514,10 +523,12 @@ export default function ConversasPage() {
       .gte('created_at', seteDias.toISOString())
       .order('created_at', { ascending: true }).then(async ({data:msgData,error:messagesError}) => {
 
-    if (activeChatIdRef.current !== channelId) return;
+    if (activeChatIdRef.current !== channelId || request !== messageRequest.current) return;
+    setMessagesLoading(false);
     if(messagesError){
-      if(currentUser)setActiveMessages(pendingOutgoing(currentUser.user_id).filter(m=>m.canal_id===channelId).map(m=>({...mapDbToMessage(m),status:'error'})));
-      notifyBell('Mensagens indisponíveis','Não foi possível carregar esta conversa.');return;
+      setMessagesError(true);
+      if(currentUser)setActiveMessages(prev => [...prev, ...pendingOutgoing(currentUser.user_id).filter(m=>m.canal_id===channelId&&!prev.some(p=>p.id===m.id)).map(m=>({...mapDbToMessage(m),status:'error' as const}))]);
+      return;
     }
     if (msgData) {
       msgData.forEach(m=>seenMessageIds.current.add(m.id));
@@ -529,7 +540,8 @@ export default function ConversasPage() {
         const pendingOptimistic = prev.filter(m => m.status === 'sending' && m.canal_id === channelId);
         const recovered=pending.filter(row=>!mapped.some(m=>m.id===row.id)).map(row=>({...mapDbToMessage(row),status:'error' as const}));
         const filteredOptimistic = pendingOptimistic.filter(opt => !mapped.some(dbm => dbm.id === opt.id)&&!recovered.some(row=>row.id===opt.id));
-        return [...mapped, ...recovered, ...filteredOptimistic];
+        const arrivedDuringLoad = prev.filter(m => m.status === 'sent' && new Date(m.created_at).getTime() >= startedAt - 1000 && !mapped.some(row=>row.id===m.id));
+        return [...mapped, ...arrivedDuringLoad, ...recovered, ...filteredOptimistic].sort((a,b)=>new Date(a.created_at).getTime()-new Date(b.created_at).getTime());
       });
 
       if (currentUser) {
@@ -560,12 +572,14 @@ export default function ConversasPage() {
 
 
     if (!activeChatId.startsWith('temp_chat_')) {
-      fetchMessagesForActiveChannel(activeChatId).then(() => scrollToBottom('auto'));
+      // Start the external history request and its loading indicator together for each selection.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      void fetchMessagesForActiveChannel(activeChatId);
       supabase.from('doodoo_chat_notas').select('*').eq('canal_id', activeChatId).order('created_at', { ascending: false }).then(({ data }) => {
         if (data && activeChatIdRef.current===activeChatId) setChatNotes(data as ChatNote[]);
       });
     }
-  }, [activeChatId, fetchMessagesForActiveChannel, scrollToBottom]);
+  }, [activeChatId, fetchMessagesForActiveChannel]);
 
 
 
@@ -574,11 +588,22 @@ export default function ConversasPage() {
 
     const channelName = `chat_sync_${currentUser.user_id}_${Math.random().toString(36).substring(7)}`;
 
-    const globalSub = supabase
-      .channel(channelName)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'doodoo_mensagens' }, (payload) => {
-        const incoming = mapDbToMessage(payload.new as unknown as MessageRow);
-        if(seenMessageIds.current.has(incoming.id))return;seenMessageIds.current.add(incoming.id);
+    let receivingMessages = true;
+    const receiveChatMessage = async (row: MessageRow) => {
+        if (!receivingMessages) return;
+        const incoming = mapDbToMessage(row);
+        if(seenMessageIds.current.has(incoming.id))return;
+        if (!channelsRef.current.some(channel => channel.id === incoming.canal_id)) {
+          const { data: channel } = await supabase.from('doodoo_canais').select('*').eq('id', incoming.canal_id).maybeSingle();
+          if (!receivingMessages || !channel?.membros?.some((member: Member) => member.user_id === currentUser.user_id)) return;
+          const peer = channel.membros.find((member: Member) => member.user_id !== currentUser.user_id);
+          const added: ChatChannel = { id: channel.id, name: channel.is_direct ? peer?.name || incoming.sender : channel.nome,
+            isGroup: channel.is_group, isDirect: channel.is_direct, members: channel.membros,
+            sector: channel.setor, foto_url: channel.foto_url, unread: 0, lastMessage: '', lastMessageTime: '', updatedAt: incoming.created_at };
+          setChannels(previous => previous.some(item => item.id === channel.id) ? previous : [...previous, added]);
+        }
+        if(seenMessageIds.current.has(incoming.id))return;
+        seenMessageIds.current.add(incoming.id);
         clearTypingSender(incoming.canal_id, incoming.sender_id);
         const currentActiveId = activeChatIdRef.current;
 
@@ -648,14 +673,20 @@ export default function ConversasPage() {
         } else if (incoming.sender_id !== currentUser.user_id && !incoming.metadata?.buzz) {
           playPortalSound(currentUser.user_id);
         }
-      })
+    };
+    const onCommittedMessage = (event: Event) => { void receiveChatMessage((event as CustomEvent<MessageRow>).detail); };
+    window.addEventListener('doodoo:chat_message_received', onCommittedMessage);
+
+    const globalSub = supabase
+      .channel(channelName)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'doodoo_mensagens' }, payload => { void receiveChatMessage(payload.new as MessageRow); })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'doodoo_mensagens' }, (payload) => {
         const updated = mapDbToMessage(payload.new as unknown as MessageRow);
         if (updated.canal_id === activeChatIdRef.current) setActiveMessages(prev => prev.map(m => m.id === updated.id ? updated : m));
 
         setChannels(prev => prev.map(c => {
            if (c.id === updated.canal_id) {
-              if (updated.deleted) return { ...c, lastMessage: '🚫 Mensagem apagada' };
+              if (updated.deleted && c.updatedAt === updated.created_at) return { ...c, lastMessage: '🚫 Mensagem apagada' };
               if (updated.metadata?.editedAt && updated.type === 'text' && c.updatedAt === updated.created_at) {
                 return { ...c, lastMessage: updated.sender_id === currentUser.user_id ? `Você: ${updated.text}` : updated.text };
               }
@@ -681,7 +712,7 @@ export default function ConversasPage() {
             const cleanName = peer ? peer.name : (newChannel.nome || 'Canal').replace(/^Chat:\s*/i, '');
             const mapped: ChatChannel = {
               id: newChannel.id, name: cleanName, isGroup: newChannel.is_group, isDirect: newChannel.is_direct, sector: newChannel.setor,
-              foto_url: newChannel.foto_url, unread: 1, members: newChannel.membros, lastMessage: 'Conversa iniciada',
+              foto_url: newChannel.foto_url, unread: 0, members: newChannel.membros, lastMessage: 'Conversa iniciada',
               lastMessageTime: formatPortalTime(newChannel.created_at || serverNowDate()), updatedAt: newChannel.created_at || serverNowIso()
             };
             const result = [mapped, ...prev];
@@ -709,8 +740,8 @@ export default function ConversasPage() {
       })
       .subscribe(status=>{setChatConnection(status==='SUBSCRIBED'?'Conectado':status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'?'Reconectando…':'Conectando…');const id=activeChatIdRef.current;if(status==='SUBSCRIBED'&&id&&!id.startsWith('temp_chat_'))void fetchMessagesForActiveChannel(id);});
 
-    return () => { supabase.removeChannel(globalSub); };
-  }, [currentUser, scrollToBottom, mergeMetadata, notifyBell, fetchMessagesForActiveChannel, clearTypingSender]);
+    return () => { receivingMessages = false; window.removeEventListener('doodoo:chat_message_received', onCommittedMessage); void supabase.removeChannel(globalSub); };
+  }, [currentUser, scrollToBottom, mergeMetadata, notifyBell, fetchMessagesForActiveChannel, clearTypingSender, setActiveChatId]);
 
   const resolveChannel = async (requestedId:string,seed?:ChatChannel) => {
     if(!currentUser||!requestedId)throw new Error('Selecione uma conversa válida.');
@@ -757,7 +788,7 @@ export default function ConversasPage() {
     };
 
     if(activeChatIdRef.current===targetChannelId)setActiveMessages(prev => [...prev.filter(m=>m.id!==tempId), optimisticMsg]);
-    setReplyingTo(null); setShowEmojiPicker(false); scrollToBottom('smooth');
+    if(activeChatIdRef.current===targetChannelId){setReplyingTo(null);setShowEmojiPicker(false);scrollToBottom('smooth');}
 
     setChannels(prev => prev.map(c => c.id === targetChannelId ? {
       ...c,
@@ -793,6 +824,7 @@ export default function ConversasPage() {
 
     if(error?.code==='23505'){const existing=await supabase.from('doodoo_mensagens').select('*').eq('id',tempId).single();if(existing.data?.sender_id===currentUser.user_id&&existing.data?.canal_id===targetChannelId&&existing.data?.texto===texto){data=existing.data;error=null;}}
     if (data && !error) {
+      window.dispatchEvent(new CustomEvent('doodoo:chat_message_committed', { detail: { id: data.id } }));
       confirmOutgoing(currentUser.user_id,tempId);
       const confirmedMsg = mapDbToMessage(data);
       setActiveMessages(prev => {
@@ -953,7 +985,7 @@ export default function ConversasPage() {
   const handleStartEdit = (msg: Message) => {
     setReplyingTo(null);
     setEditingMessage({ id: msg.id, text: msg.text });
-    setInputText(msg.text);
+    setEditDraft(msg.text);
     setTimeout(() => {
       if (inputFieldRef.current) {
         inputFieldRef.current.focus();
@@ -965,7 +997,6 @@ export default function ConversasPage() {
 
   const handleCancelEdit = () => {
     setEditingMessage(null);
-    setInputText('');
     if (inputFieldRef.current) inputFieldRef.current.style.height = 'auto';
   };
 
@@ -1012,23 +1043,18 @@ export default function ConversasPage() {
     if (editingMessage) {
       const targetId = editingMessage.id;
       const original = activeMessages.find((m) => m.id === targetId);
+      const channelId = activeChatId;
       typing.stop();
       setEditingMessage(null);
-      setInputText('');
       if (inputFieldRef.current) inputFieldRef.current.style.height = 'auto';
       if (!original || original.text === textToSend) return;
       const editedAt = new Date().toISOString();
       const nextMeta: MessageMetadata = { ...(original.metadata || {}), editedAt };
       setActiveMessages((prev) => prev.map((m) => (m.id === targetId ? { ...m, text: textToSend, metadata: nextMeta } : m)));
-      const saved = await recordActions.run('edit:' + targetId, async () => {
-        const res = await supabase
-          .from('doodoo_mensagens')
-          .update({ texto: textToSend, metadata: nextMeta })
-          .eq('id', targetId)
-          .select('*')
-          .single();
-        return mapDbToMessage(requireResult<MessageRow>(res));
-      });
+      const saved = await recordActions.run('edit:' + targetId, () => mergeMetadata(targetId, value => {
+        if (value.deleted) throw new Error('Esta mensagem foi apagada.');
+        return { ...value, editedAt };
+      }, textToSend));
       if (saved) {
         setActiveMessages((prev) => prev.map((m) => (m.id === saved.id ? saved : m)));
         setChannels((prev) =>
@@ -1038,6 +1064,10 @@ export default function ConversasPage() {
         );
       } else {
         setActiveMessages((prev) => prev.map((m) => (m.id === targetId ? original : m)));
+        if (activeChatIdRef.current === channelId) {
+          setEditingMessage({ id: targetId, text: original.text });
+          setEditDraft(textToSend);
+        }
       }
       return;
     }
@@ -1335,9 +1365,10 @@ export default function ConversasPage() {
     e.preventDefault();
     if (!newNoteText.trim() || !activeChatId || !currentUser) return;
     const textoNota = newNoteText.trim();
-    const { data, error } = await supabase.from('doodoo_chat_notas').insert([{ canal_id: activeChatId, autor_nome: currentUser.nome, conteudo: textoNota }]).select().single();
+    const channelId = activeChatId;
+    const { data, error } = await supabase.from('doodoo_chat_notas').insert([{ canal_id: channelId, autor_nome: currentUser.nome, conteudo: textoNota }]).select().single();
     if(error){notifyBell('Aviso não salvo','O conteúdo permanece no campo para tentar novamente.');return;}
-    if (data) {setChatNotes(prev => [data as ChatNote, ...prev]);setNewNoteText('');}
+    if (data) {if(activeChatIdRef.current===channelId)setChatNotes(prev => [data as ChatNote, ...prev]);setNoteDrafts(prev=>prev[channelId]?.trim()===textoNota?{...prev,[channelId]:''}:prev);}
   };
 
   const filteredTeamMembers = useMemo(() => {
@@ -1368,6 +1399,15 @@ export default function ConversasPage() {
         </span>
       </div>
     );
+  }
+
+  if (loadError) {
+    return <div className="chat-load-error" role="alert">
+      <AlertTriangle className="w-8 h-8" />
+      <h2>Não foi possível carregar o chat</h2>
+      <p>Confira sua conexão e tente novamente. Suas conversas continuam salvas.</p>
+      <button type="button" onClick={() => setLoadAttempt(n => n + 1)}>Tentar novamente</button>
+    </div>;
   }
 
   if (authError || !currentUser) {
@@ -1710,16 +1750,7 @@ export default function ConversasPage() {
           >
             {/* CABEÇALHO DA CONVERSA V2 */}
             <div
-              role="button"
-              tabIndex={0}
-              onKeyDown={(event) => {
-                if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
-                  event.preventDefault();
-                  event.currentTarget.click();
-                }
-              }}
-              onClick={() => setIsInfoDrawerOpen(!isInfoDrawerOpen)}
-              className="chat-conversation-header border-b flex items-center justify-between cursor-pointer hover:bg-[var(--surface-hover)] transition-colors z-10 flex-shrink-0"
+              className="chat-conversation-header border-b flex items-center justify-between z-10 flex-shrink-0"
               style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-input)' }}
             >
               <div className="chat-header-identity flex items-center gap-3 min-w-0">
@@ -1731,10 +1762,11 @@ export default function ConversasPage() {
                     setActiveChatId(null);
                     if (typeof window !== 'undefined') window.history.replaceState(null, '', '/dashboard/conversas');
                   }}
-                  className="lg:hidden p-2 -ml-1.5 rounded-xl hover:bg-[var(--surface-hover)] cursor-pointer text-brand-panel font-semibold text-sm transition-colors flex items-center"
+                  className="p-2 -ml-1.5 rounded-xl hover:bg-[var(--surface-hover)] cursor-pointer text-brand-panel font-semibold text-sm transition-colors flex items-center"
                 >
                   <ArrowLeft className="w-5 h-5" />
                 </button>
+                <button type="button" aria-label="Detalhes da conversa" onClick={() => setIsInfoDrawerOpen(!isInfoDrawerOpen)} className="flex items-center gap-3 min-w-0 text-left rounded-xl hover:bg-[var(--surface-hover)] cursor-pointer">
                 <div className="chat-avatar relative flex-shrink-0">
                   {activeChat.name === 'Geral' ? (
                     <div
@@ -1777,21 +1809,14 @@ export default function ConversasPage() {
                     )}
                   </p>
                 </div>
+                </button>
               </div>
 
               <div
-                role="button"
-                tabIndex={0}
-                onKeyDown={(event) => {
-                  if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
-                    event.preventDefault();
-                    event.currentTarget.click();
-                  }
-                }}
-                className="hidden sm:flex items-center gap-2 flex-shrink-0"
-                onClick={(e) => e.stopPropagation()}
+                className="flex items-center gap-2 flex-shrink-0"
               >
-                <div className="relative">
+                <button type="button" aria-label="Atualizar conversa" title="Atualizar conversa" disabled={messagesLoading} onClick={() => void fetchMessagesForActiveChannel(activeChat.id)} className="p-2 rounded-xl hover:bg-[var(--surface-hover)] disabled:opacity-50 cursor-pointer" style={{ color: 'var(--text-muted)' }}><RefreshCw className={`w-4 h-4 ${messagesLoading ? 'animate-spin' : ''}`} /></button>
+                <div className="relative hidden sm:block">
                   <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: 'var(--text-muted)' }} />
                   <input
                     type="text"
@@ -1818,6 +1843,8 @@ export default function ConversasPage() {
             </div>
 
             {/* STREAM DE MENSAGENS */}
+            {messagesError && <div className="chat-message-feedback" role="alert"><span>Não foi possível atualizar as mensagens.</span><button type="button" onClick={() => void fetchMessagesForActiveChannel(activeChat.id)}>Tentar novamente</button></div>}
+            {messagesLoading && <div className="chat-message-feedback" role="status"><Loader2 className="w-3.5 h-3.5 animate-spin" /><span>Carregando mensagens…</span></div>}
             <div
               onScroll={(event) => {
                 const el = event.currentTarget;
@@ -1826,7 +1853,9 @@ export default function ConversasPage() {
               }}
               className="chat-message-list flex-1 overflow-y-auto space-y-2 custom-scrollbar"
               style={{ backgroundColor: 'var(--bg-page)' }}
+              aria-busy={messagesLoading}
             >
+              {!messagesLoading && !messagesError && filteredMessages.length === 0 && <div className="chat-history-empty"><MessageSquare className="w-7 h-7" /><p>{messageSearch.trim() ? 'Nenhuma mensagem encontrada.' : 'Nenhuma mensagem nos últimos sete dias.'}</p><span>{messageSearch.trim() ? 'Tente outro termo ou limpe a pesquisa.' : 'Envie uma mensagem para começar a conversa.'}</span></div>}
               {filteredMessages.map((msg, index) => {
                 const isMe = msg.sender_id === currentUser.user_id;
                 const hasAccepted = msg.acceptedBy?.includes(currentUser.nome);
@@ -2299,20 +2328,6 @@ export default function ConversasPage() {
                   </div>
                 );
               })}
-
-              {activeMessages.length === 0 && activeTypers.length === 0 && (
-                <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center gap-3 px-4">
-                  <div className="chat-brand-icon w-12 h-12 rounded-2xl">
-                    <MessageSquare className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold">O histórico de conversa inicia aqui.</p>
-                    <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-                      Envie uma mensagem, anexo ou agende uma reunião com a equipe.
-                    </p>
-                  </div>
-                </div>
-              )}
 
               {activeTypers.length > 0 && (
                 <div className="flex flex-col items-start mt-2" aria-live="polite">
@@ -3317,7 +3332,7 @@ export default function ConversasPage() {
       )}
 
       {/* TABULEIRO DE JOGO AO VIVO (ESTILO SPARK) */}
-      <ChatGameModal
+      {activeGameMessageId && <Suspense fallback={<div role="status" className="absolute inset-0 z-[10020] flex items-center justify-center bg-black/30"><span className="rounded-xl px-4 py-3 text-sm" style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-main)' }}>Abrindo tabuleiro…</span></div>}><ChatGameModal
         open={Boolean(activeGameMessageId)}
         game={(activeMessages.find((m) => m.id === activeGameMessageId)?.metadata?.game as ChatGameState) || null}
         currentUserId={currentUser.user_id}
@@ -3326,7 +3341,7 @@ export default function ConversasPage() {
         onUpdateGame={async (next) => {
           if (activeGameMessageId) await handleUpdateGame(activeGameMessageId, next);
         }}
-      />
+      /></Suspense>}
 
       {/* LIGHTBOX DE IMAGEM ESTILO WHATSAPP / TELEGRAM */}
       {lightboxImage && (

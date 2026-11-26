@@ -1,5 +1,6 @@
 'use client';
 import './notes-workspace.css';
+import { usePortalAccess } from '../PortalAccessContext';
 
 import { primaryActionStyle } from '@/app/components/BrandMark';
 import { Button, inputStyle, panelStyle } from '@/app/components/ui';
@@ -48,8 +49,10 @@ export default function AnotacoesPage() {
   const dialogAction = useDialogAction();
   const isMounted = useHydrated();
 
-  const [userId, setUserId] = useState<string | null>(null);
-  const [userName, setUserName] = useState<string>('Carregando...');
+  const { profile } = usePortalAccess();
+  const userId = profile.user_id;
+  const userName = profile.nome;
+  const loadedAt = useRef(0);
   const [notes, setNotes] = useState<NoteItem[]>([]);
   const [orphanDrafts, setOrphanDrafts] = useState<{ id: string; patch: NotePatch }[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -102,29 +105,23 @@ export default function AnotacoesPage() {
   const solidInputStyle = inputStyle;
 
   useEffect(() => {
+    let active = true;
     const fetchUserAndNotes = async () => {
-      setIsLoading(true);
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-
-      if (session?.user) {
-        setUserId(session.user.id);
-        const { data: perfil } = await supabase.from('doodoo_perfis').select('nome').eq('user_id', session.user.id).single();
-        if (perfil) setUserName(perfil.nome);
-
+      try {
+        setIsLoading(!loadedAt.current);
         const { data: notasData, error: notesError } = await supabase
           .from('doodoo_notas')
           .select('*')
-          .eq('usuario_id', session.user.id)
+          .eq('usuario_id', userId)
           .order('updated_at', { ascending: false });
 
+        if (!active) return;
         if (notesError) {
           notifyBell('Erro ao carregar', 'Não foi possível carregar as anotações. Recarregue para tentar novamente.');
         }
         if (notasData) {
           try {
-            setOrphanDrafts(storedNoteDrafts(session.user.id).filter((d) => !notasData.some((n) => n.id === d.id)));
+            setOrphanDrafts(storedNoteDrafts(userId).filter((d) => !notasData.some((n) => n.id === d.id)));
           } catch {
             notifyBell('Recuperação indisponível', 'Não foi possível ler os rascunhos locais.');
           }
@@ -139,16 +136,19 @@ export default function AnotacoesPage() {
             };
           });
           setNotes(mappedNotes);
+          loadedAt.current = Date.now();
 
           if (window.innerWidth >= 1024 && mappedNotes.length > 0) {
-            setSelectedNoteId(mappedNotes[0].id);
+            setSelectedNoteId(prev => prev && mappedNotes.some(n=>n.id===prev) ? prev : mappedNotes[0].id);
           }
         }
-      }
-      setIsLoading(false);
+      } catch {
+        if (active) notifyBell('Erro ao carregar', 'Não foi possível carregar as anotações.');
+      } finally { if (active) setIsLoading(false); }
     };
     void fetchUserAndNotes();
-  }, []);
+    return () => { active = false; };
+  }, [userId]);
 
   const handleDirectCreateNote = async (title: string, content: string, folder: string) => {
     if (!userId || !title.trim()) return false;

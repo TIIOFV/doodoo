@@ -20,7 +20,7 @@
 .overview-workspace a { -webkit-tap-highlight-color: transparent; }
 .overview-workspace :is(a, button):focus-visible { outline: 2px solid var(--overview-accent); outline-offset: 3px; }
 
-/* HERO BANNER — IRIS GESTÃO V2 */
+/* DOO DOO WELCOME */
 .overview-workspace .overview-welcome {
   position: relative;
   overflow: hidden;
@@ -29,7 +29,7 @@
   justify-content: space-between;
   gap: 24px;
   padding: 28px 32px;
-  border-radius: 18px;
+  border-radius: var(--radius-card);
   background-color: #0f1f4b;
   background-image: var(--hero-bg, linear-gradient(135deg, #0b1736 0%, #14285b 52%, #253f8f 100%));
   color: #ffffff;
@@ -52,7 +52,7 @@
   transform: translateY(-50%);
   width: 310px;
   height: 310px;
-  color: var(--hero-orbital, #93c5fd);
+  color: var(--brand-watermark, #93c5fd);
   opacity: 0.72;
   pointer-events: none;
 }
@@ -139,7 +139,7 @@
   border-color: rgb(255 255 255 / 0.35);
 }
 
-/* SECTION HEADERS WITH VERTICAL ACCENT BAR (IRIS V2) */
+/* SECTION HEADERS */
 .overview-workspace .overview-block {
   display: flex;
   flex-direction: column;
@@ -163,7 +163,7 @@
   flex-shrink: 0;
 }
 
-/* AMBIENTES DO PORTAL — CARDS ASSINATURA IRIS V2 */
+/* AMBIENTES DO PORTAL */
 .overview-workspace .overview-shortcuts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));

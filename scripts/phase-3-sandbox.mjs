@@ -39,7 +39,7 @@ export function createSandbox({origin='http://127.0.0.1:3300'}={}) {
   if(op==='ilike')return String(field).toLowerCase().includes(query.replaceAll('%','').toLowerCase());return true;
  });
  function send(client,message){client.ws.send(JSON.stringify(client.v2?[message.join_ref??null,message.ref??null,message.topic,message.event,message.payload]:message));}
- function broadcast(table,type,record,old){for(const client of state.sockets){if(!client.user||!canRead(table,type==='DELETE'?old:record,client.user))continue;for(const [topic,filters]of client.topics){const ids=filters.filter(f=>f.table===table&&(f.event==='*'||f.event===type)).filter(f=>!f.filter||matches(record,new URL('http://fixture/?'+f.filter.replace('=eq.','=eq.')))).map(f=>f.id);if(ids.length)send(client,{topic,event:'postgres_changes',payload:{ids,data:{schema:'public',table,commit_timestamp:new Date().toISOString(),type,record,old_record:old,columns:[],errors:null}},ref:null});}}}
+ function broadcast(table,type,record,old){if(state.disabledPostgresTables?.has(table))return;for(const client of state.sockets){if(!client.user||!canRead(table,type==='DELETE'?old:record,client.user))continue;for(const [topic,filters]of client.topics){const ids=filters.filter(f=>f.table===table&&(f.event==='*'||f.event===type)).filter(f=>!f.filter||matches(record,new URL('http://fixture/?'+f.filter.replace('=eq.','=eq.')))).map(f=>f.id);if(ids.length)send(client,{topic,event:'postgres_changes',payload:{ids,data:{schema:'public',table,commit_timestamp:new Date().toISOString(),type,record,old_record:old,columns:[],errors:null}},ref:null});}}}
  state.attach=async(context,user=a)=>{
   await context.addInitScript(({key,session})=>{if(!sessionStorage.getItem('fixture-started')){if(session)localStorage.setItem(key,JSON.stringify(session));else localStorage.removeItem(key);sessionStorage.setItem('fixture-started','yes');}},{key,session:user?session(user):null});
   await context.routeWebSocket('**/*',ws=>{
@@ -56,6 +56,13 @@ export function createSandbox({origin='http://127.0.0.1:3300'}={}) {
      send(client,{topic:msg.topic,event:'phx_reply',payload:{status:'ok',response:{postgres_changes:filters}},ref:msg.ref,join_ref:msg.join_ref});
      send(client,{topic:msg.topic,event:'system',payload:{status:'ok',extension:'postgres_changes',message:'fixture'},ref:null});
     } else if(msg.event==='phx_leave'){client.topics.delete(msg.topic);send(client,{...msg,event:'phx_reply',payload:{status:'ok',response:{}}});}
+    else if(msg.event==='broadcast'&&msg.topic==='realtime:doodoo:buzz:global'){
+      if(client.user&&client.topics.has(msg.topic)){
+        state.broadcasts??=[];state.broadcasts.push(structuredClone(msg.payload));
+        if(!state.dropBroadcasts)for(const peer of state.sockets)if(peer!==client&&peer.topics.has(msg.topic))send(peer,{topic:msg.topic,event:'broadcast',payload:msg.payload,ref:null});
+        send(client,{...msg,event:'phx_reply',payload:{status:'ok',response:{}}});
+      }
+    }
     else if(msg.event==='broadcast'){const channelId=msg.topic.slice('realtime:doodoo:typing:'.length);const allowed=client.topics.has(msg.topic)&&tables.doodoo_canais.some(c=>c.id===channelId&&c.membros.some(m=>m.user_id===client.user?.user_id));if(allowed){state.typingEvents??=[];state.typingEvents.push(structuredClone(msg.payload));for(const peer of state.sockets)if(peer!==client&&peer.topics.has(msg.topic))send(peer,{topic:msg.topic,event:'broadcast',payload:msg.payload,ref:null});send(client,{...msg,event:'phx_reply',payload:{status:'ok',response:{}}});}}
     else if(msg.event==='heartbeat')send(client,{...msg,event:'phx_reply',payload:{status:'ok',response:{}}});
    });ws.onClose(()=>state.sockets.delete(client));
@@ -89,6 +96,9 @@ export function createSandbox({origin='http://127.0.0.1:3300'}={}) {
    if(!user)return reply({message:'JWT necessário'},401);
    if(!tables[table])return reply({message:'Unknown fixture table'},400);
    let rows=(tables[table]||[]).filter(row=>canRead(table,row,user)&&matches(row,url));
+   // Supabase head:true queries read the exact count from Content-Range.
+   // Sending JSON without this header makes every visible count look like zero.
+   if(method==='HEAD')return route.fulfill({status:200,headers:{'access-control-allow-origin':'*','access-control-expose-headers':'content-range','content-range':`*/${rows.length}`},body:''});
    if(method==='POST'){
     const incoming=(Array.isArray(body)?body:[body]).filter(Boolean);const created=[];
     for(const row of incoming){if(tables[table]?.some(r=>r.id===row.id&&row.id))return reply({message:'Duplicate key',code:'23505'},409);const value={id:randomUUID(),created_at:new Date().toISOString(),updated_at:new Date().toISOString(),...row};(tables[table]??=[]).push(value);created.push(value);broadcast(table,'INSERT',value,{});}rows=created;

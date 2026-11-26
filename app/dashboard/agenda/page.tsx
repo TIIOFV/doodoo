@@ -1,6 +1,6 @@
 'use client';
 import './agenda-workspace.css';
-import { heroGridStyle, HeroOrbitalArt, heroSurfaceStyle, primaryActionStyle } from '../../components/BrandMark';
+import { heroGridStyle, DooDooWatermark, heroSurfaceStyle, primaryActionStyle } from '../../components/BrandMark';
 import { Button, inputStyle } from '../../components/ui';
 
 import { localISO, notify, requireResult, searchKey } from '@/app/lib/domain';
@@ -27,23 +27,13 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { usePortalAccess } from '../PortalAccessContext';
 import { supabase } from '../../lib/supabase';
 import ModalShell from '../ModalShell';
 import { useDialogAction } from '../useDialogAction';
 import { useRecordActions } from '../useRecordActions';
 
-type RoleType = 'administrador' | 'gestor' | 'coordenador' | 'supervisor' | 'analista' | 'colaborador';
-interface DBProfile {
-  id: string;
-  user_id: string;
-  nome: string;
-  email: string;
-  cargo: RoleType;
-  setor: string;
-  avatar_url?: string;
-  status?: string;
-}
 interface EventItem {
   id: string;
   title: string;
@@ -115,7 +105,9 @@ export default function AgendaPage() {
   const isMounted = useHydrated();
   const [isSaving, setIsSaving] = useState(false);
 
-  const [currentUser, setCurrentUser] = useState<DBProfile | null>(null);
+  const { profile: currentUser } = usePortalAccess();
+  const loadedAt = useRef(0);
+  const initializing = useRef(false);
   const [events, setEvents] = useState<EventItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -158,34 +150,30 @@ export default function AgendaPage() {
   const effectiveChannelId = shareChannelId || (invitationChannels.length === 1 ? invitationChannels[0].id : '');
 
   useEffect(() => {
+    let active = true;
     const fetchAgendaData = async () => {
+      initializing.current = true;
       try {
-        setIsLoading(true);
-        const {
-          data: { session },
-        } = await supabase.auth.getSession();
-        if (!session?.user) {
-          setIsLoading(false);
-          return;
-        }
-
-        const { data: perfilAtual } = await supabase.from('doodoo_perfis').select('*').eq('user_id', session.user.id).single();
-        if (perfilAtual) {
-          setCurrentUser(perfilAtual as DBProfile);
-          const { data: agendaDb, error: agendaError } = await supabase.from('doodoo_agenda').select('*').order('data', { ascending: true });
-          if (agendaError) throw agendaError;
-          if (agendaDb) setEvents(agendaDb.map(mapDbToEvent));
-          const { data: channels } = await supabase.from('doodoo_canais').select('id,nome,setor,membros').eq('is_group', true);
-          setChatChannels((channels || []).filter((c) => c.membros?.some((m: { user_id: string }) => m.user_id === perfilAtual.user_id)));
-        }
+        setIsLoading(!loadedAt.current);
+        const [agendaResult, channelResult] = await Promise.all([
+          supabase.from('doodoo_agenda').select('*').order('data', { ascending: true }),
+          supabase.from('doodoo_canais').select('id,nome,setor,membros').eq('is_group', true),
+        ]);
+        if (!active) return;
+        if (agendaResult.error) throw agendaResult.error;
+        setEvents((agendaResult.data || []).map(mapDbToEvent));
+        setChatChannels((channelResult.data || []).filter(c => c.membros?.some((m: { user_id: string }) => m.user_id === currentUser.user_id)));
+        loadedAt.current = Date.now();
       } catch {
-        notify('Erro na agenda', 'Não foi possível carregar os compromissos. Atualize para tentar novamente.');
+        if (active) notify('Erro na agenda', 'Não foi possível carregar os compromissos. Atualize para tentar novamente.');
       } finally {
-        setIsLoading(false);
+        initializing.current = false;
+        if (active) setIsLoading(false);
       }
     };
     void fetchAgendaData();
-  }, []);
+    return () => { active = false; };
+  }, [currentUser.user_id]);
 
   const formatDateString = (d: Date) => {
     const year = d.getFullYear();
@@ -393,13 +381,16 @@ export default function AgendaPage() {
 
   useEffect(() => {
     if (!currentUser) return;
+    let active = true;
     const sync = async () => {
       const result = await supabase.from('doodoo_agenda').select('*').order('data');
+      if (!active) return;
       if (result.error) {
         notify('Sincronização indisponível', 'Não foi possível atualizar a agenda.');
         return;
       }
       setEvents((result.data || []).map(mapDbToEvent));
+      loadedAt.current = Date.now();
     };
     const channel = supabase
       .channel('agenda:' + currentUser.user_id)
@@ -407,9 +398,10 @@ export default function AgendaPage() {
         void sync();
       })
       .subscribe((status) => {
-        if (status === 'SUBSCRIBED') void sync();
+        if (status === 'SUBSCRIBED' && !initializing.current && Date.now() - loadedAt.current >= 30000) void sync();
       });
     return () => {
+      active = false;
       void supabase.removeChannel(channel);
     };
   }, [currentUser]);
@@ -554,7 +546,7 @@ export default function AgendaPage() {
           <header className="agenda-header" style={heroSurfaceStyle}>
             <div className="agenda-header-grid" style={heroGridStyle} aria-hidden="true" />
             <div className="agenda-header-art" aria-hidden="true">
-              <HeroOrbitalArt className="w-full h-full" />
+              <DooDooWatermark className="w-full h-full" />
             </div>
             <div className="agenda-header-copy">
               <span className="agenda-eyebrow">Planeje com clareza</span>

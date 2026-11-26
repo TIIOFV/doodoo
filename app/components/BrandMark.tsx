@@ -1,6 +1,7 @@
 'use client';
 
-import { useId, type CSSProperties } from 'react';
+import { type CSSProperties } from 'react';
+import { DOO_DOO_FOLD, DOO_DOO_RIBBON } from '../lib/brand';
 
 export const HERO_BG_FALLBACK = 'linear-gradient(135deg, #0b1736 0%, #14285b 52%, #253f8f 100%)';
 export const NAV_ACTIVE_BG_FALLBACK = 'linear-gradient(135deg, #2563eb 0%, #3730a3 100%)';
@@ -24,46 +25,10 @@ export const heroGridStyle: CSSProperties = {
 };
 
 export function LogoDooDoo({ className, style }: { className?: string; style?: CSSProperties }) {
-  const uid = useId().replace(/:/g, '');
-  const ribbonId = `doodoo-ribbon-${uid}`;
-  const lobeId = `doodoo-lobe-${uid}`;
-  const clipId = `doodoo-clip-${uid}`;
-  const shadowId = `doodoo-shadow-${uid}`;
-
   return (
-    <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" className={className} style={style} aria-hidden="true">
-      <defs>
-        <linearGradient id={ribbonId} x1="16" y1="8" x2="38" y2="56" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="currentColor" stopOpacity="1" />
-          <stop offset="52%" stopColor="currentColor" stopOpacity="0.93" />
-          <stop offset="100%" stopColor="currentColor" stopOpacity="0.80" />
-        </linearGradient>
-        <linearGradient id={lobeId} x1="10" y1="35" x2="39" y2="31" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="currentColor" stopOpacity="0.37" />
-          <stop offset="58%" stopColor="currentColor" stopOpacity="0.26" />
-          <stop offset="100%" stopColor="currentColor" stopOpacity="0.16" />
-        </linearGradient>
-        <filter id={shadowId} x="4" y="4" width="56" height="58" filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
-          <feDropShadow dx="0" dy="1.8" stdDeviation="1.8" floodColor="#09041e" floodOpacity="0.28" />
-        </filter>
-        <clipPath id={clipId}>
-          <path d="M15.72 13.6C16.55 9.5 19.15 8.1 22.55 8.1H34.3C47.0 8.1 54.8 18.1 54.8 30.7C54.8 44.5 44.0 55.9 29.6 55.9H15.5C10.5 55.9 8.35 53.1 9.2 49.5L15.72 13.6Z" />
-        </clipPath>
-      </defs>
-      <g filter={`url(#${shadowId})`}>
-        <g clipPath={`url(#${clipId})`}>
-          {/* Inner folded counter lobe (adapts luminously to every theme background) */}
-          <path
-            d="M12.8 20.9H27.7C35.0 20.9 39.5 24.9 39.5 30.7C39.5 36.5 36.1 40.2 29.2 42.8L7.6 50.4L12.8 20.9Z"
-            fill={`url(#${lobeId})`}
-          />
-          {/* Outer slanted geometric D ribbon */}
-          <path
-            d="M14.35 21.2L15.72 13.6C16.55 9.5 19.15 8.1 22.55 8.1H34.3C47.0 8.1 54.8 18.1 54.8 30.7C54.8 44.5 44.0 55.9 29.6 55.9H15.5C10.5 55.9 8.35 53.1 9.2 49.5L29.1 42.5C35.9 40.0 39.2 36.3 39.2 30.7C39.2 25.1 34.8 21.2 27.6 21.2H14.35Z"
-            fill={`url(#${ribbonId})`}
-          />
-        </g>
-      </g>
+    <svg viewBox="0 0 64 64" fill="currentColor" xmlns="http://www.w3.org/2000/svg" className={className} style={style} aria-hidden="true" focusable="false">
+      <path d={DOO_DOO_FOLD} opacity="0.24" />
+      <path d={DOO_DOO_RIBBON} />
     </svg>
   );
 }
@@ -92,21 +57,25 @@ export function BrandBadge({ size = 'md', className = '' }: { size?: 'sm' | 'md'
   );
 }
 
-export function HeroOrbitalArt({ className = '' }: { className?: string }) {
+export function DooDooWatermark({ className = '' }: { className?: string }) {
   return (
     <svg
-      viewBox="0 0 420 420"
-      fill="none"
+      viewBox="0 0 110 90"
+      fill="currentColor"
       xmlns="http://www.w3.org/2000/svg"
-      className={`pointer-events-none select-none ${className}`}
+      className={`doo-doo-watermark pointer-events-none select-none ${className}`}
       aria-hidden="true"
+      focusable="false"
     >
-      <circle cx="210" cy="210" r="196" stroke="currentColor" strokeOpacity="0.16" strokeWidth="1.25" />
-      <circle cx="210" cy="210" r="154" stroke="currentColor" strokeOpacity="0.22" strokeWidth="1.5" />
-      <circle cx="210" cy="210" r="110" stroke="currentColor" strokeOpacity="0.28" strokeWidth="9" />
-      <circle cx="210" cy="210" r="64" stroke="currentColor" strokeOpacity="0.34" strokeWidth="2.5" />
-      <circle cx="210" cy="14" r="6" fill="currentColor" fillOpacity="0.45" />
-      <path d="M210 48V64M210 356V372M48 210H64M356 210H372" stroke="currentColor" strokeOpacity="0.32" strokeWidth="2.5" strokeLinecap="round" />
+      {/* The repeated ribbon follows the name Doo Doo; no concentric iris motif. */}
+      <g transform="translate(39 24)" opacity="0.10">
+        <path d={DOO_DOO_RIBBON} />
+        <path d={DOO_DOO_FOLD} opacity="0.35" />
+      </g>
+      <g transform="translate(4 1)" opacity="0.28">
+        <path d={DOO_DOO_RIBBON} />
+        <path d={DOO_DOO_FOLD} opacity="0.35" />
+      </g>
     </svg>
   );
 }

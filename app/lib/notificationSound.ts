@@ -1,12 +1,22 @@
+export const notificationTones = [
+  { id: 'soft', name: 'Suave', description: 'Duas notas aveludadas para o dia a dia.', attack: 0.022, harmonic: 0.06, ratio: 2, notes: [{ frequency: 523.25, offset: 0, duration: 0.38 }, { frequency: 659.25, offset: 0.14, duration: 0.46 }] },
+  { id: 'chime', name: 'Cristalino', description: 'Um pequeno sino, leve e delicado.', attack: 0.014, harmonic: 0.12, ratio: 2.005, notes: [{ frequency: 659.25, offset: 0, duration: 0.46 }, { frequency: 987.77, offset: 0.16, duration: 0.48 }] },
+  { id: 'drop', name: 'Gotas', description: 'Um toque breve, redondo e discreto.', attack: 0.012, harmonic: 0.04, ratio: 2, notes: [{ frequency: 587.33, offset: 0, duration: 0.25 }, { frequency: 783.99, offset: 0.13, duration: 0.30 }] },
+  { id: 'wood', name: 'Madeira', description: 'Notas quentes, com timbre de marimba.', attack: 0.008, harmonic: 0.15, ratio: 3, notes: [{ frequency: 392, offset: 0, duration: 0.28 }, { frequency: 523.25, offset: 0.12, duration: 0.34 }] },
+  { id: 'bloom', name: 'Acolher', description: 'Três notas calmas em uma pequena melodia.', attack: 0.028, harmonic: 0.05, ratio: 2, notes: [{ frequency: 392, offset: 0, duration: 0.52 }, { frequency: 493.88, offset: 0.12, duration: 0.52 }, { frequency: 587.33, offset: 0.24, duration: 0.56 }] },
+] as const;
+
+export type NotificationTone = typeof notificationTones[number]['id'];
+
 export interface SoundPreference {
   enabled: boolean;
   volume: number;
-  tone: 'soft' | 'chime';
+  tone: NotificationTone;
 }
 
 export const defaultSound: SoundPreference = {
   enabled: true,
-  volume: 0.35,
+  volume: 0.2,
   tone: 'soft',
 };
 
@@ -15,8 +25,8 @@ export function readSoundPreference(userId: string): SoundPreference {
     const value = JSON.parse(localStorage.getItem('doodoo:sound:' + userId) || 'null');
     return {
       enabled: typeof value?.enabled === 'boolean' ? value.enabled : true,
-      volume: typeof value?.volume === 'number' ? Math.max(0, Math.min(0.5, value.volume)) : defaultSound.volume,
-      tone: value?.tone === 'chime' ? 'chime' : 'soft',
+      volume: typeof value?.volume === 'number' && Number.isFinite(value.volume) ? Math.max(0, Math.min(0.5, value.volume)) : defaultSound.volume,
+      tone: notificationTones.find(tone => tone.id === value?.tone)?.id || 'soft',
     };
   } catch {
     return { ...defaultSound };
@@ -32,6 +42,55 @@ let context: AudioContext | null = null;
 let lastPlayed = 0;
 let lastBuzzPlayed = 0;
 let cachedBuzzWavUrl: string | null = null;
+let stopPreview: (() => void) | null = null;
+
+/** Also used by OfflineAudioContext so exported samples match actual playback. */
+export function scheduleNotificationTone(ctx: BaseAudioContext, tone: NotificationTone, volume: number) {
+  const preset = notificationTones.find(item => item.id === tone) || notificationTones[0];
+  const master = ctx.createGain();
+  master.gain.value = Math.max(0, Math.min(0.5, volume));
+  master.connect(ctx.destination);
+  const voices: OscillatorNode[] = [];
+  let remaining = preset.notes.length;
+
+  for (const note of preset.notes) {
+    const fundamental = ctx.createOscillator(), partial = ctx.createOscillator();
+    const envelope = ctx.createGain(), partialGain = ctx.createGain();
+    const start = ctx.currentTime + note.offset;
+    fundamental.type = partial.type = 'sine';
+    fundamental.frequency.value = note.frequency;
+    partial.frequency.value = note.frequency * preset.ratio;
+    partialGain.gain.value = preset.harmonic;
+    // Bound the combined voices, including overlap, and avoid abrupt starts/stops.
+    envelope.gain.setValueAtTime(0, start);
+    envelope.gain.linearRampToValueAtTime(0.9 / preset.notes.length, start + preset.attack);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, start + note.duration - 0.025);
+    envelope.gain.linearRampToValueAtTime(0, start + note.duration);
+    fundamental.connect(envelope);
+    partial.connect(partialGain);
+    partialGain.connect(envelope);
+    envelope.connect(master);
+    fundamental.onended = () => {
+      fundamental.disconnect(); partial.disconnect(); partialGain.disconnect(); envelope.disconnect();
+      if (--remaining === 0) master.disconnect();
+    };
+    for (const oscillator of [fundamental, partial]) {
+      oscillator.start(start);
+      oscillator.stop(start + note.duration + 0.01);
+      voices.push(oscillator);
+    }
+  }
+
+  return () => {
+    const now = ctx.currentTime;
+    master.gain.cancelScheduledValues(now);
+    master.gain.setValueAtTime(master.gain.value, now);
+    master.gain.linearRampToValueAtTime(0, now + 0.025);
+    for (const voice of voices) {
+      try { voice.stop(now + 0.03); } catch { /* Already ended. */ }
+    }
+  };
+}
 
 function isDoNotDisturbActive(): boolean {
   return typeof document !== 'undefined' && document.documentElement?.dataset?.userPresence === 'ocupado';
@@ -119,7 +178,7 @@ export async function unlockPortalAudio() {
   }
 }
 
-export function playPortalSound(userId: string, preview = false) {
+export function playPortalSound(userId: string, preview = false, previewTone?: NotificationTone) {
   const prefs = readSoundPreference(userId);
   if (
     !context ||
@@ -132,30 +191,10 @@ export function playPortalSound(userId: string, preview = false) {
     return false;
   }
 
-  const now = context.currentTime;
-  lastPlayed = Date.now();
-
-  // Scale stored volume (0..0.5) cleanly up to 0.85 peak gain with richer triangle harmonics
-  // so the chime is clearly audible on laptop/desktop speakers without clipping.
-  const peakGain = Math.min(0.85, Math.max(0.04, prefs.volume * 1.65));
-  const tones = prefs.tone === 'chime' ? [783.99, 1174.66] : [587.33, 880];
-  const spacing = prefs.tone === 'chime' ? 0.105 : 0.115;
-  const decay = prefs.tone === 'chime' ? 0.4 : 0.36;
-
-  tones.forEach((frequency, index) => {
-    const osc = context!.createOscillator();
-    const gain = context!.createGain();
-    const start = now + index * spacing;
-    osc.type = 'triangle';
-    osc.frequency.value = frequency;
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.linearRampToValueAtTime(peakGain, start + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + decay);
-    osc.connect(gain);
-    gain.connect(context!.destination);
-    osc.start(start);
-    osc.stop(start + decay + 0.02);
-  });
+  if (preview) stopPreview?.();
+  else lastPlayed = Date.now();
+  const stop = scheduleNotificationTone(context, preview && previewTone ? previewTone : prefs.tone, prefs.volume);
+  if (preview) stopPreview = stop;
 
   return true;
 }

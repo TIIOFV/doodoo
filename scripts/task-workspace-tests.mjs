@@ -24,7 +24,7 @@ async function test(name, action) {
  catch(e){results.push({name,status:'FAIL',error:e.message});console.log('FAIL',name,e.message);}
  finally {for(const ctx of contexts)await ctx.close();}
 }
-async function go(page, route='/dashboard/tarefas') {await page.goto(origin+route);await page.addStyleTag({content:'nextjs-portal { display:none !important; }'});await page.getByLabel('Tema visual').waitFor();}
+async function go(page, route='/dashboard/tarefas') {await page.goto(origin+route);await page.addStyleTag({content:'nextjs-portal { display:none !important; }'});await page.locator('.app-shell').waitFor();}
 async function notices(page) {return page.evaluate(()=>window.__notices.filter(n=>n.eventKey));}
 async function baseline(page,state,user) {await poll(()=>page.evaluate(key=>localStorage.getItem(key)!==null,`doodoo:task-checkpoints:v1:${user.user_id}:${user.setor}`),'checkpoint missing');}
 async function openDiary(page,id) {await go(page,`/dashboard/tarefas?taskId=${id}&tab=updates`);await page.getByLabel('Nova atualização').waitFor();}
@@ -119,8 +119,7 @@ await test('desktop and mobile layouts in nature/dark themes, no horizontal over
  for(const width of [1912,1440,1024,390,320]){
   await p.setViewportSize({width,height:width<500?844:960});
   for(const theme of ['nature','dark']){
-   if(await p.getByLabel('Tema visual').isVisible()) await p.getByLabel('Tema visual').selectOption(theme);
-   else await p.evaluate(value=>{document.documentElement.dataset.theme=value;},theme);
+   await p.evaluate(value=>{document.documentElement.dataset.theme=value;},theme);
    for(const tab of ['Visão geral','Diário e atualizações']){
     await p.getByRole('tab',{name:tab,exact:false}).click();await p.locator('.task-detail').evaluate(el=>Promise.all(el.getAnimations({subtree:true}).map(a=>a.finished.catch(()=>{}))));
     const header=await p.locator('.task-detail-header').boundingBox(), close=await p.getByRole('button',{name:'Fechar tarefa',exact:true}).boundingBox();

@@ -1,0 +1,218 @@
+{
+  "validationDate": "2026-11-26",
+  "environment": "Local isolated fixtures; no production database writes",
+  "suites": [
+    {
+      "script": "phase-3-local-tests.mjs",
+      "args": [],
+      "exitCode": 0,
+      "durationMs": 1027,
+      "retested": false
+    },
+    {
+      "script": "phase-3-domain.mjs",
+      "args": [],
+      "exitCode": 0,
+      "durationMs": 576,
+      "retested": false
+    },
+    {
+      "script": "desktop-notification-tests.mjs",
+      "args": [],
+      "exitCode": 0,
+      "durationMs": 545,
+      "retested": false
+    },
+    {
+      "script": "notification-sound-tests.mjs",
+      "args": [],
+      "exitCode": 0,
+      "durationMs": 1553,
+      "retested": false
+    },
+    {
+      "script": "sound-design-tests.mjs",
+      "args": [],
+      "exitCode": 0,
+      "durationMs": 1059,
+      "retested": false
+    },
+    {
+      "script": "date-format-performance.mjs",
+      "args": [],
+      "exitCode": 0,
+      "durationMs": 564,
+      "retested": false
+    },
+    {
+      "script": "login-domain-tests.mjs",
+      "args": [],
+      "exitCode": 0,
+      "durationMs": 34059,
+      "retested": false
+    },
+    {
+      "script": "notification-theme-tests.mjs",
+      "args": [],
+      "exitCode": 0,
+      "durationMs": 67378,
+      "retested": false
+    },
+    {
+      "script": "settings-refinement-tests.mjs",
+      "args": [],
+      "exitCode": 0,
+      "durationMs": 40714,
+      "retested": false
+    },
+    {
+      "script": "chat-navigation-audit-tests.mjs",
+      "args": [],
+      "exitCode": 0,
+      "durationMs": 25233,
+      "retested": false
+    },
+    {
+      "script": "chat-message-delivery-tests.mjs",
+      "args": [],
+      "exitCode": 0,
+      "durationMs": 35533,
+      "retested": false
+    },
+    {
+      "script": "chat-notification-center-tests.mjs",
+      "args": [],
+      "exitCode": 0,
+      "durationMs": 15632,
+      "retested": false
+    },
+    {
+      "script": "chat-workspace-tests.mjs",
+      "args": [],
+      "exitCode": 0,
+      "durationMs": 31320,
+      "retested": false
+    },
+    {
+      "script": "chat-presence-overview-tests.mjs",
+      "args": [],
+      "exitCode": 0,
+      "durationMs": 61615,
+      "retested": true
+    },
+    {
+      "script": "navigation-performance-tests.mjs",
+      "args": [],
+      "exitCode": 0,
+      "durationMs": 22255,
+      "retested": false
+    },
+    {
+      "script": "workspace-refinement-tests.mjs",
+      "args": [],
+      "exitCode": 0,
+      "durationMs": 37129,
+      "retested": false
+    },
+    {
+      "script": "pwa-native-tests.mjs",
+      "args": [],
+      "exitCode": 0,
+      "durationMs": 28177,
+      "retested": true
+    },
+    {
+      "script": "pwa-offline-tests.mjs",
+      "args": [],
+      "exitCode": 0,
+      "durationMs": 6897,
+      "retested": false
+    },
+    {
+      "script": "task-workspace-tests.mjs",
+      "args": [],
+      "exitCode": 0,
+      "durationMs": 45622,
+      "retested": false
+    },
+    {
+      "script": "task-notification-tests.mjs",
+      "args": [],
+      "exitCode": 0,
+      "durationMs": 883,
+      "retested": false
+    },
+    {
+      "script": "phase-3-flows.mjs",
+      "args": [
+        "login"
+      ],
+      "exitCode": 0,
+      "durationMs": 7351,
+      "retested": false
+    },
+    {
+      "script": "phase-3-flows.mjs",
+      "args": [
+        "notes"
+      ],
+      "exitCode": 0,
+      "durationMs": 12932,
+      "retested": false
+    },
+    {
+      "script": "phase-3-flows.mjs",
+      "args": [
+        "agenda"
+      ],
+      "exitCode": 0,
+      "durationMs": 12069,
+      "retested": false
+    },
+    {
+      "script": "phase-3-flows.mjs",
+      "args": [
+        "settings"
+      ],
+      "exitCode": 0,
+      "durationMs": 25629,
+      "retested": false
+    },
+    {
+      "script": "phase-3-flows.mjs",
+      "args": [
+        "chat"
+      ],
+      "exitCode": 0,
+      "durationMs": 42684,
+      "retested": true
+    }
+  ],
+  "sharedContract": [
+    {
+      "area": "login",
+      "exitCode": 0
+    },
+    {
+      "area": "notes",
+      "exitCode": 0
+    },
+    {
+      "area": "agenda",
+      "exitCode": 0
+    },
+    {
+      "area": "settings",
+      "exitCode": 0
+    },
+    {
+      "area": "chat",
+      "exitCode": 0
+    }
+  ],
+  "lint": {
+    "errors": 0,
+    "warnings": 17
+  },
+  "productionDependencyVulnerabilities": 0
+}

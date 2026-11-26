@@ -1,6 +1,15 @@
 /** Fuso horário padrão corporativo (Brasília) para padronizar horários entre todos os colaboradores. */
 export const PORTAL_TIMEZONE = 'America/Sao_Paulo';
 
+function portalFormatter(locale: string, options: Intl.DateTimeFormatOptions) {
+  try { return new Intl.DateTimeFormat(locale, { ...options, timeZone: PORTAL_TIMEZONE }); }
+  catch { return null; }
+}
+// Reuse the ICU formatters: creating them for every message blocks large chat histories.
+const timeFormatter = portalFormatter('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const dateFormatter = portalFormatter('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+const dayFormatter = portalFormatter('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' });
+
 const SYNC_INTERVAL_MS = 5 * 60 * 1000;
 const OFFSET_DEADBAND_MS = 1500;
 
@@ -138,11 +147,7 @@ export function formatPortalTime(input: Date | string | number): string {
   const date = toValidDate(input);
   if (!date) return '';
   try {
-    return date.toLocaleTimeString('pt-BR', {
-      hour: '2-digit',
-      minute: '2-digit',
-      timeZone: PORTAL_TIMEZONE,
-    });
+    return timeFormatter ? timeFormatter.format(date) : date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   } catch {
     return date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   }
@@ -152,12 +157,7 @@ export function formatPortalDate(input: Date | string | number): string {
   const date = toValidDate(input);
   if (!date) return '';
   try {
-    return date.toLocaleDateString('pt-BR', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      timeZone: PORTAL_TIMEZONE,
-    });
+    return dateFormatter ? dateFormatter.format(date) : date.toLocaleDateString('pt-BR');
   } catch {
     return date.toLocaleDateString('pt-BR');
   }
@@ -174,12 +174,8 @@ export function portalDayKey(input: Date | string | number): string {
   const date = toValidDate(input);
   if (!date) return '';
   try {
-    return new Intl.DateTimeFormat('en-CA', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      timeZone: PORTAL_TIMEZONE,
-    }).format(date);
+    if (!dayFormatter) throw new Error('Date formatter unavailable');
+    return dayFormatter.format(date);
   } catch {
     const y = date.getFullYear();
     const m = String(date.getMonth() + 1).padStart(2, '0');

@@ -16,7 +16,7 @@ async function test(name,action){
  catch(e){results.push({name,status:'FAIL',error:e.message});console.log('FAIL',name,e.message);}
  finally{for(const c of contexts)await c.close();}
 }
-async function go(p,url){await p.goto('http://127.0.0.1:3300'+url);await p.addStyleTag({content:'nextjs-portal { display:none !important; }'});await p.getByLabel('Tema visual').waitFor();}
+async function go(p,url){await p.goto('http://127.0.0.1:3300'+url);await p.addStyleTag({content:'nextjs-portal { display:none !important; }'});await p.locator('.app-shell').waitFor();}
 async function chat(p){await go(p,'/dashboard/conversas');await p.getByText('Equipe UI',{exact:true}).first().click();await p.getByLabel('Mensagem',{exact:true}).waitFor();}
 async function send(p,text){await p.getByLabel('Mensagem',{exact:true}).fill(text);await p.getByRole('button',{name:'Enviar',exact:true}).click();}
 
@@ -71,9 +71,11 @@ await test('conversation filters, recent-message navigation and keyboard reply',
  const channel=s.tables.doodoo_canais.find(c=>c.nome==='Equipe UI');
  for(let i=0;i<45;i++)s.tables.doodoo_mensagens.push({id:'history-'+i,canal_id:channel.id,sender_id:s.b.user_id,sender_nome:s.b.nome,texto:'Atualização de acompanhamento '+i,tipo:'text',metadata:{},created_at:new Date(Date.now()-(45-i)*60000).toISOString()});
  const a=await open();await chat(a);
+ await a.locator('#chat-message-history-44').waitFor();
+ await a.locator('.chat-message-list').evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
  await a.locator('.chat-message-list').evaluate(el=>{el.scrollTop=0;el.dispatchEvent(new Event('scroll'));});
  await a.getByRole('button',{name:'Mensagens recentes',exact:true}).click();
- assert(await a.locator('.chat-message-list').evaluate(el=>el.scrollHeight-el.scrollTop-el.clientHeight<100),'jump did not reach latest messages');
+ await poll(()=>a.locator('.chat-message-list').evaluate(el=>el.scrollHeight-el.scrollTop-el.clientHeight<100),'jump did not reach latest messages');
  const reply=a.getByRole('button',{name:'Responder',exact:true}).last();await reply.focus();await a.keyboard.press('Enter');
  await a.getByLabel('Mensagem',{exact:true}).fill('Respondendo ao acompanhamento');await a.getByRole('button',{name:'Enviar',exact:true}).click();
  await poll(()=>s.tables.doodoo_mensagens.some(m=>m.texto==='Respondendo ao acompanhamento'&&m.metadata.replyTo),'reply context missing');

@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { ensureServerClockSynced, serverNowIso } from '../lib/serverClock';
 import {
@@ -65,6 +65,7 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
     let hiddenSince: number | null = document.visibilityState === 'visible' ? null : Date.now();
     let writeAbort: AbortController | null = null;
     let lastWrite = 0;
+    let lastLeaseAt = 0;
     let lastStatus: UserStatusType | undefined;
     let lastActivity = Date.now();
 
@@ -112,6 +113,7 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
     };
 
     const lease = () => {
+      lastLeaseAt = Date.now();
       try {
         localStorage.setItem(
           tabKey,
@@ -200,7 +202,7 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
       const wasIdle = now - lastActivity >= PRESENCE_IDLE_MS;
       lastActivity = now;
       if (document.visibilityState === 'visible') hiddenSince = null;
-      if (wasIdle || now - lastWrite > 10_000) {
+      if (wasIdle || now - lastLeaseAt > 10_000) {
         lease();
         void publish();
       }
@@ -298,5 +300,5 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
   const choose = useCallback((v: UserStatusType) => controller.current?.choose(v), []);
   const retry = useCallback(() => controller.current?.retry(), []);
 
-  return { status, preference, sync, choose, retry };
+  return useMemo(() => ({ status, preference, sync, choose, retry }), [status, preference, sync, choose, retry]);
 }

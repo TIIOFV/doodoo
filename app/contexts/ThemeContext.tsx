@@ -22,7 +22,17 @@ const ThemeContext = createContext<{ theme: string; changeTheme: (theme: string)
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const theme = useSyncExternalStore(subscribe, readTheme, () => 'light');
-  useEffect(() => { document.documentElement.setAttribute('data-theme', theme); }, [theme]);
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute('data-theme', theme);
+    const syncChrome = () => {
+      const color = getComputedStyle(root).getPropertyValue('--app-chrome').trim();
+      if (color) document.querySelectorAll('meta[name="theme-color"]').forEach(meta => meta.setAttribute('content', color));
+    };
+    const mobile = window.matchMedia('(max-width:1023px)');
+    syncChrome(); mobile.addEventListener('change', syncChrome);
+    return () => mobile.removeEventListener('change', syncChrome);
+  }, [theme]);
   const changeTheme = (value: string) => {
     const next = normalize(value);
     memoryTheme=next;

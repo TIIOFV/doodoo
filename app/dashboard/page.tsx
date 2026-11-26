@@ -19,7 +19,7 @@ import {
   StickyNote,
   TriangleAlert,
 } from 'lucide-react';
-import { HeroOrbitalArt, heroSurfaceStyle } from '../components/BrandMark';
+import { DooDooWatermark, heroSurfaceStyle } from '../components/BrandMark';
 import { isTaskOverdue, taskDeadline } from '../lib/domain';
 import { formatPortalTime, portalDayKey, PORTAL_TIMEZONE, serverNowDate } from '../lib/serverClock';
 import { useOverviewData, type OverviewTask } from './useOverviewData';
@@ -123,10 +123,10 @@ export default function DashboardOverviewPage() {
 
   return (
     <div className="overview-workspace">
-      {/* HERO BANNER EXECUTIVO — ESTILO IRIS GESTÃO V2 */}
+      {/* DOO DOO WELCOME */}
       <header className="overview-welcome" style={heroSurfaceStyle}>
         <div className="overview-welcome-art" aria-hidden="true">
-          <HeroOrbitalArt className="w-full h-full" />
+          <DooDooWatermark className="w-full h-full" />
         </div>
         <div className="overview-welcome-copy">
           <span className="overview-eyebrow">
@@ -168,7 +168,7 @@ export default function DashboardOverviewPage() {
         </div>
       )}
 
-      {/* AMBIENTES DE TRABALHO — CARDS COM WATERMARK E DESTAQUE IRIS V2 */}
+      {/* AMBIENTES DE TRABALHO */}
       {shortcuts.length > 0 && (
         <section className="overview-block" aria-label="Ambientes do portal">
           <div className="overview-block-label">

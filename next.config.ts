@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
   },
   cacheComponents: true,
   partialPrefetching: true,
+  async headers() {
+    return [{ source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-store, max-age=0' }] }];
+  },
   turbopack: {
     rules: {
       "*.css": {

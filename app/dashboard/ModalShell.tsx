@@ -14,6 +14,7 @@ interface ModalShellProps {
   busy?: boolean;
   destructive?: boolean;
   size?: 'sm' | 'md' | 'lg';
+  presentation?: 'dialog' | 'sheet';
 }
 const dialogs: HTMLElement[] = [];
 const hosts: HTMLElement[] = [];
@@ -35,7 +36,7 @@ function syncBackground() {
 const focusable = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]';
 
 /** Shared portal, keyboard management and reversible background isolation. */
-export default function ModalShell({ open, onClose, title, description, children, footer, busy = false, destructive = false, size = 'md' }: ModalShellProps) {
+export default function ModalShell({ open, onClose, title, description, children, footer, busy = false, destructive = false, size = 'md', presentation = 'dialog' }: ModalShellProps) {
   const titleId = useId();
   const descriptionId = useId();
   const panel = useRef<HTMLElement>(null);
@@ -94,10 +95,10 @@ export default function ModalShell({ open, onClose, title, description, children
 
   if (!open || typeof document === 'undefined') return null;
   return createPortal(
-    <div ref={layer} className="modal-layer" onClick={event => {
+    <div ref={layer} className={`modal-layer${presentation === 'sheet' ? ' modal-sheet-layer' : ''}`} onClick={event => {
       if (event.target === event.currentTarget && !busy && !destructive) onClose();
     }}>
-      <section onClickCapture={event => { if (busy && (event.target as HTMLElement).closest('button')) { event.preventDefault(); event.stopPropagation(); } }} ref={panel} role={destructive ? 'alertdialog' : 'dialog'} aria-modal="true" aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined} aria-busy={busy} tabIndex={-1} className={`modal-panel modal-${size}`}>
+      <section onClickCapture={event => { if (busy && (event.target as HTMLElement).closest('button')) { event.preventDefault(); event.stopPropagation(); } }} ref={panel} role={destructive ? 'alertdialog' : 'dialog'} aria-modal="true" aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined} aria-busy={busy} tabIndex={-1} className={`modal-panel modal-${size}${presentation === 'sheet' ? ' modal-sheet' : ''}`}>
         <header className="modal-header">
           <div className="min-w-0"><h2 id={titleId} className="break-words text-lg font-extrabold">{title}</h2>{description && <div id={descriptionId} className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>{description}</div>}</div>
           <button data-modal-close type="button" aria-label="Fechar janela" disabled={busy} onClick={onClose} className="modal-close"><X className="h-5 w-5" /></button>

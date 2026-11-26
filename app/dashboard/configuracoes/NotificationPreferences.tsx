@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Bell, Keyboard, Monitor, Volume2 } from 'lucide-react';
+import { Bell, Check, Keyboard, Monitor, Play, Volume2 } from 'lucide-react';
 import {
   getDesktopNotificationPermission,
   readDesktopNotificationEnabled,
@@ -11,10 +11,12 @@ import {
 } from '../../lib/desktopNotifications';
 import {
   playPortalSound,
+  notificationTones,
   readSoundPreference,
   saveSoundPreference,
   unlockPortalAudio,
   type SoundPreference,
+  type NotificationTone,
 } from '../../lib/notificationSound';
 
 export default function NotificationPreferences({ userId }: { userId: string }) {
@@ -31,6 +33,19 @@ export default function NotificationPreferences({ userId }: { userId: string }) 
     getDesktopNotificationPermission()
   );
   const [feedback, setFeedback] = useState('');
+  const [desktopFeedback, setDesktopFeedback] = useState('');
+  const [soundFeedback, setSoundFeedback] = useState('');
+  const [isRequestingPermission, setIsRequestingPermission] = useState(false);
+
+  const desktopStatus = desktopPermission === 'unsupported'
+    ? { title: 'Indisponível neste navegador', tone: 'muted' }
+    : desktopPermission === 'denied'
+      ? { title: 'Bloqueado pelo navegador', tone: 'warning' }
+      : !desktopEnabled
+        ? { title: 'Alertas pausados', tone: 'muted' }
+        : desktopPermission === 'default'
+          ? { title: 'Aguardando permissão', tone: 'warning' }
+          : { title: 'Permissão liberada · alertas ativados', tone: 'active' };
 
   useEffect(() => {
     const restore = () => {
@@ -45,9 +60,14 @@ export default function NotificationPreferences({ userId }: { userId: string }) 
     };
     window.addEventListener('storage', restore);
     window.addEventListener('doodoo:desktop_notif_preference', restore);
+    window.addEventListener('focus', restore);
+    const onVisible = () => { if (document.visibilityState === 'visible') restore(); };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       window.removeEventListener('storage', restore);
       window.removeEventListener('doodoo:desktop_notif_preference', restore);
+      window.removeEventListener('focus', restore);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [userId]);
 
@@ -56,63 +76,87 @@ export default function NotificationPreferences({ userId }: { userId: string }) 
     setSound(next);
     try {
       saveSoundPreference(userId, next);
-      setFeedback('Preferências salvas neste dispositivo.');
+      setSoundFeedback('Preferências salvas neste dispositivo.');
     } catch {
-      setFeedback('Não foi possível guardar as preferências neste dispositivo.');
+      setSound(sound);
+      setSoundFeedback('Não foi possível guardar as preferências neste dispositivo.');
     }
   };
 
+  const previewSound = async (tone: NotificationTone = sound.tone) => {
+    await unlockPortalAudio();
+    const played = playPortalSound(userId, true, tone);
+    const name = notificationTones.find(item => item.id === tone)?.name || 'Suave';
+    setSoundFeedback(played ? `Toque de teste reproduzido · ${name}.` : sound.volume === 0 ? 'O volume está em 0%. Aumente um pouco para ouvir o toque.' : 'Verifique o volume e se o navegador permite áudio.');
+  };
+
   const handleDesktopToggle = async (checked: boolean) => {
+    if (isRequestingPermission) return;
     setDesktopEnabled(checked);
     try {
       saveDesktopNotificationEnabled(userId, checked);
       if (checked && desktopPermission === 'default') {
+        setIsRequestingPermission(true);
         const permission = await requestDesktopNotificationPermission();
         setDesktopPermission(permission);
-        setFeedback(
+        setDesktopFeedback(
           permission === 'granted'
-            ? 'Alertas pop-up do Windows ativados neste dispositivo.'
+            ? 'Alertas do dispositivo ativados neste navegador.'
             : 'Permissão de notificação não concedida no navegador.'
         );
       } else {
-        setFeedback(checked ? 'Alertas pop-up do Windows ativados.' : 'Alertas pop-up do Windows pausados.');
+        setDesktopFeedback(checked ? (desktopPermission === 'granted' ? 'Alertas do dispositivo ativados.' : 'Preferência salva. A permissão do navegador ainda precisa ser liberada.') : 'Alertas do dispositivo pausados.');
       }
     } catch {
-      setFeedback('Não foi possível salvar esta preferência.');
+      setDesktopEnabled(desktopEnabled);
+      setDesktopFeedback('Não foi possível salvar esta preferência.');
+    } finally {
+      setIsRequestingPermission(false);
     }
   };
 
   const handleRequestPermission = async () => {
+    if (isRequestingPermission) return;
+    setIsRequestingPermission(true);
     const permission = await requestDesktopNotificationPermission();
+    setIsRequestingPermission(false);
     setDesktopPermission(permission);
     if (permission === 'granted') {
       setDesktopEnabled(true);
       try {
         saveDesktopNotificationEnabled(userId, true);
       } catch {
-        /* Ignore */
+        setDesktopEnabled(desktopEnabled);
+        setDesktopFeedback('A permissão foi concedida, mas não foi possível salvar sua preferência neste navegador.');
+        return;
       }
-      setFeedback('Permissão concedida! Você já pode testar o pop-up do Windows.');
+      setDesktopFeedback('Permissão concedida. Você já pode testar uma notificação.');
     } else if (permission === 'denied') {
-      setFeedback('Notificações bloqueadas no navegador. Libere na barra de endereço.');
+      setDesktopFeedback('Notificações bloqueadas no navegador. Libere na barra de endereço.');
     }
   };
 
   return (
     <section className="settings-preferences">
+      <p className="settings-autosave-note"><Check size={16} aria-hidden="true" /><span>As opções abaixo são salvas automaticamente neste navegador.</span></p>
       <div className="settings-section-title">
         <span>
           <Monitor size={20} />
         </span>
         <div>
-          <h3>Pop-up do Windows</h3>
+          <h3>Alertas do dispositivo</h3>
           <p>Apenas para novas tarefas, mudança de status de tarefas, mensagens no chat e eventos da agenda.</p>
         </div>
       </div>
 
+      <div className="settings-desktop-status" data-tone={desktopStatus.tone} role="status">
+        <strong>{desktopStatus.title}</strong>
+        <span>Os pop-ups dependem deste portal aberto e conectado. Com o portal fechado, eles não são enviados.</span>
+      </div>
+
       <label className="settings-preference-row">
         <span>
-          <strong>Ativar pop-up no Windows</strong>
+          <strong>Receber notificações neste dispositivo</strong>
           <small>
             {desktopPermission === 'unsupported'
               ? 'Este navegador não suporta notificações nativas.'
@@ -124,39 +168,42 @@ export default function NotificationPreferences({ userId }: { userId: string }) 
           </small>
         </span>
         <input
-          aria-label="Ativar pop-up no Windows"
+          aria-label="Receber notificações neste dispositivo"
           type="checkbox"
           checked={desktopEnabled}
-          disabled={desktopPermission === 'unsupported'}
+          disabled={desktopPermission === 'unsupported' || isRequestingPermission}
           onChange={(e) => void handleDesktopToggle(e.target.checked)}
         />
       </label>
 
       {desktopPermission !== 'unsupported' && (
         <div className="settings-sound-controls">
-          {desktopPermission !== 'granted' ? (
-            <button type="button" onClick={() => void handleRequestPermission()}>
+          {desktopPermission === 'default' ? (
+            <button type="button" disabled={isRequestingPermission} onClick={() => void handleRequestPermission()}>
               <Bell size={16} />
-              Permitir pop-ups do Windows
+              {isRequestingPermission ? 'Aguardando o navegador…' : 'Permitir notificações'}
             </button>
-          ) : (
+          ) : desktopPermission === 'granted' ? (
             <button
               type="button"
+              disabled={!desktopEnabled}
               onClick={() => {
                 const ok = sendTestDesktopNotification();
-                setFeedback(
+                setDesktopFeedback(
                   ok
-                    ? 'Pop-up de teste enviado para o Windows.'
-                    : 'Não foi possível exibir o pop-up. Verifique o Assistente de Foco do Windows.'
+                    ? 'Teste solicitado ao navegador. Confira se o pop-up apareceu; o modo Não Perturbe pode ocultá-lo.'
+                    : 'O navegador não conseguiu criar o pop-up. Confira as permissões; alguns navegadores de celular não aceitam este tipo de alerta.'
                 );
               }}
             >
               <Monitor size={16} />
-              Testar pop-up
+              Testar notificação
             </button>
-          )}
+          ) : <p className="settings-local-note">Para ativar os alertas, libere as notificações nas permissões deste site no navegador.</p>}
         </div>
       )}
+      <p role="status" className="settings-preference-feedback settings-desktop-feedback">{desktopFeedback}</p>
+      <p className="settings-local-note">O status Ocupado silencia os alertas automáticos. O botão de teste verifica a solicitação ao navegador; a exibição depende também das configurações do dispositivo.</p>
 
       <div className="settings-section-title">
         <span>
@@ -164,7 +211,7 @@ export default function NotificationPreferences({ userId }: { userId: string }) 
         </span>
         <div>
           <h3>Som das notificações</h3>
-          <p>Um toque curto e suave, sem repetição contínua.</p>
+          <p>Notas suaves, com início delicado e final que desaparece aos poucos.</p>
         </div>
       </div>
       <label className="settings-preference-row">
@@ -187,8 +234,7 @@ export default function NotificationPreferences({ userId }: { userId: string }) 
             value={sound.tone}
             onChange={(e) => update({ tone: e.target.value as SoundPreference['tone'] })}
           >
-            <option value="soft">Suave</option>
-            <option value="chime">Cristalino</option>
+            {notificationTones.map(tone => <option key={tone.id} value={tone.id}>{tone.name}</option>)}
           </select>
         </label>
         <label>
@@ -199,22 +245,33 @@ export default function NotificationPreferences({ userId }: { userId: string }) 
             min="0"
             max="0.5"
             step="0.025"
+            aria-valuetext={`${Math.round(sound.volume * 200)}%`}
             value={sound.volume}
             onChange={(e) => update({ volume: Number(e.target.value) })}
           />
         </label>
         <button
           type="button"
-          onClick={async () => {
-            await unlockPortalAudio();
-            const played = playPortalSound(userId, true);
-            setFeedback(played ? 'Toque de teste reproduzido.' : 'Verifique o volume e se o navegador permite áudio.');
-          }}
+          onClick={() => void previewSound()}
         >
           <Bell size={16} />
           Ouvir toque
         </button>
       </div>
+      <p className="settings-local-note">{notificationTones.find(tone => tone.id === sound.tone)?.description} O volume escolhido vale para os avisos do portal.</p>
+      <details className="settings-sound-gallery">
+        <summary>Experimentar os cinco toques<span>Ouça antes de escolher</span></summary>
+        <div className="settings-sound-presets" role="group" aria-label="Comparar toques de notificação">
+          {notificationTones.map(tone => <div key={tone.id} className="settings-sound-preset" data-selected={sound.tone === tone.id}>
+            <button type="button" className="settings-tone-select" aria-pressed={sound.tone === tone.id} onClick={() => update({ tone: tone.id })}>
+              <span><strong>{tone.name}</strong><small>{tone.description}</small></span>
+              {sound.tone === tone.id && <Check size={16} aria-hidden="true" />}
+            </button>
+            <button type="button" className="settings-tone-play" aria-label={`Ouvir ${tone.name}`} onClick={() => void previewSound(tone.id)}><Play size={16} aria-hidden="true" /></button>
+          </div>)}
+        </div>
+      </details>
+      <p role="status" className="settings-preference-feedback settings-sound-feedback">{soundFeedback}</p>
 
       <div className="settings-section-title">
         <span>
@@ -241,6 +298,7 @@ export default function NotificationPreferences({ userId }: { userId: string }) 
               window.dispatchEvent(new Event('doodoo:typing_preference'));
               setFeedback('Preferência salva neste dispositivo.');
             } catch {
+              setTyping(typing);
               setFeedback('Não foi possível salvar esta preferência.');
             }
           }}
