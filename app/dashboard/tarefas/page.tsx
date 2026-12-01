@@ -1,11 +1,12 @@
 'use client';
-import { useSignOut } from '@/app/lib/useSignOut';
+import { usePortalAccess } from '../PortalAccessContext';
+import { clearTaskDraft, loadTaskDraft, saveTaskDraft, taskDraftKey, type TaskCreateDraft } from '@/app/lib/taskCreateDraft';
 
 import { isTaskOverdue,occurrenceId,requireResult,searchKey,taskDeadline } from '@/app/lib/domain';
 import { atomicWrites } from '@/app/lib/environment';
 import { formatPortalDateTime, serverNowDate, serverNowIso } from '@/app/lib/serverClock';
 
-import { Button,inputStyle,panelStyle,sidebarStyle } from '@/app/components/ui';
+import { Button,EmptyState,inputStyle,panelStyle,sidebarStyle } from '@/app/components/ui';
 import { useHydrated } from '@/app/lib/useHydrated';
 import ModalShell from '../ModalShell';
 import { useDialogAction } from '../useDialogAction';
@@ -15,7 +16,7 @@ import './task-workspace.css';
 
 import { useCallback,useEffect,useMemo,useRef,useState } from 'react';
 
-import { AlertTriangle,ArrowLeft,Bell,Calendar,CheckCircle2,CheckSquare,Clock,Edit2,Flame,MessageSquare,ChevronRight,FileText,ListChecks,CircleDot,Loader2,LogOut,Plus,Repeat,Search,Send,Shield,Star,Sun,Tag,Trash2,X } from 'lucide-react';
+import { AlertTriangle,ArrowLeft,Bell,Calendar,CheckCircle2,CheckSquare,Clock,Edit2,Flame,MessageSquare,ChevronRight,FileText,ListChecks,CircleDot,Loader2,Plus,Repeat,Search,Send,Shield,Star,Sun,Tag,Trash2,X } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 
 type RoleType = 'administrador' | 'gestor' | 'coordenador' | 'supervisor' | 'analista' | 'colaborador';
@@ -68,13 +69,14 @@ export default function TarefasPage() {
   const recordActions = useRecordActions();
   const isMounted = useHydrated();
 
-  const [currentUser, setCurrentUser] = useState<DBProfile | null>(null);
+  const { profile: currentUser } = usePortalAccess();
   const [teamMembers, setTeamMembers] = useState<DBProfile[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [taskCategories, setTaskCategories] = useState<TaskCategory[]>([]);
 
   const [isLoading, setIsLoading] = useState(true);
-  const [authError, setAuthError] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
 
   const [smartList, setSmartList] = useState<'meu-dia' | 'todas' | 'importante' | 'rotinas' | 'concluidas'>('meu-dia');
@@ -107,6 +109,20 @@ export default function TarefasPage() {
   const [newSteps, setNewSteps] = useState<{text: string; note: string}[]>([]);
   const [newStepText, setNewStepText] = useState('');
   const [newStepNote, setNewStepNote] = useState('');
+  const draftKey = taskDraftKey(currentUser.user_id, currentUser.setor);
+  const draftMemory = useRef<{ key: string; value: TaskCreateDraft | null } | null>(null);
+  const draftStorageWarning = useRef(false);
+
+  useEffect(() => {
+    if (!isCreateModalOpen) return;
+    const value: TaskCreateDraft = { title: newTitle, description: newDesc, category: newCategory, priority: newPriority, isRoutine: newIsRoutine, assignee: newAssignee, date: newDate, time: newTime, steps: newSteps, stepText: newStepText, stepNote: newStepNote };
+    draftMemory.current = { key: draftKey, value };
+    const saved = saveTaskDraft(draftKey, value);
+    if (!saved && !draftStorageWarning.current) window.dispatchEvent(new CustomEvent('doodoo:notify', { detail: {
+      title: 'Rascunho local indisponível', desc: 'Mantenha esta aba aberta até salvar a tarefa. Não foi possível guardar o rascunho neste navegador.',
+    } }));
+    draftStorageWarning.current = !saved;
+  }, [draftKey, isCreateModalOpen, newTitle, newDesc, newCategory, newPriority, newIsRoutine, newAssignee, newDate, newTime, newSteps, newStepText, newStepNote]);
 
   const [stepInput, setStepInput] = useState('');
   const [stepNoteInput, setStepNoteInput] = useState('');
@@ -133,31 +149,20 @@ export default function TarefasPage() {
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('doodoo:notify', { detail: { title, desc } }));
   }, []);
 
-  const handleForceLogout = useSignOut();
-
   useEffect(() => {
+    let active = true;
     const fetchAllData = async () => {
       try {
         setIsLoading(true);
-        const { data: { session } } = await supabase.auth.getSession();
-        let perfilAtual: DBProfile | null = null;
-
-        if (session?.user) {
-          const { data } = await supabase.from('doodoo_perfis').select('*').eq('user_id', session.user.id).maybeSingle();
-          perfilAtual = data;
-        }
-
-
-        if (perfilAtual) {
-          setCurrentUser(perfilAtual);
-          setNewAssignee(perfilAtual.nome);
+        setLoadError(false);
+        const setor = currentUser.setor;
 
           const [equipeRes, tarefasRes, categoriasRes] = await Promise.all([
-            supabase.from('doodoo_perfis').select('*').eq('setor', perfilAtual.setor).eq('status', 'ativo'),
-            supabase.from('doodoo_tarefas').select('*').eq('setor', perfilAtual.setor).order('created_at', { ascending: false }),
+            supabase.from('doodoo_perfis').select('*').eq('setor', setor).eq('status', 'ativo'),
+            supabase.from('doodoo_tarefas').select('*').eq('setor', setor).order('created_at', { ascending: false }),
             supabase.from('doodoo_tarefas_categorias').select('*').order('created_at', { ascending: true })
           ]);
-
+          if (!active) return;
           if (equipeRes.data) setTeamMembers(equipeRes.data as DBProfile[]);
           if (equipeRes.error || tarefasRes.error || categoriasRes.error) throw equipeRes.error || tarefasRes.error || categoriasRes.error;
           if (tarefasRes.data) setTasks(tarefasRes.data.map(mapDbToTask));
@@ -173,18 +178,16 @@ export default function TarefasPage() {
           } else {
             setTaskCategories([{ id: '1', nome: 'Geral', cor: '#3B82F6' }]);
           }
-        } else {
-          setAuthError(true);
-        }
       } catch (error) {
         console.error("Erro crítico:", error);
-        setAuthError(true);
+        if (active) setLoadError(true);
       } finally {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       }
     };
-    fetchAllData();
-  }, []);
+    void fetchAllData();
+    return () => { active = false; };
+  }, [currentUser.user_id, currentUser.setor, loadAttempt]);
 
   useEffect(() => {
     if (!currentUser) return;
@@ -318,9 +321,19 @@ export default function TarefasPage() {
   }, 'close'); };
 
   const openCreateModal = () => {
-    setNewTitle(''); setNewDesc(''); setNewCategory(taskCategories[0]?.nome || 'Geral'); setNewPriority('Normal');
-    setNewIsRoutine(smartList === 'rotinas'); setNewAssignee(currentUser?.nome || ''); setNewDate(getLocalTodayISO());
-    setNewTime('17:00'); setNewSteps([]); setNewStepText(''); setNewStepNote(''); setIsCreateModalOpen(true);
+    const draft = draftMemory.current?.key === draftKey ? draftMemory.current.value : loadTaskDraft(draftKey);
+    setNewTitle(draft?.title || ''); setNewDesc(draft?.description || '');
+    setNewCategory(draft?.category || taskCategories[0]?.nome || 'Geral'); setNewPriority(draft?.priority || 'Normal');
+    setNewIsRoutine(draft?.isRoutine ?? smartList === 'rotinas'); setNewAssignee(draft?.assignee || currentUser.nome);
+    setNewDate(draft?.date ?? getLocalTodayISO()); setNewTime(draft?.time ?? '17:00');
+    setNewSteps(draft?.steps || []); setNewStepText(draft?.stepText || ''); setNewStepNote(draft?.stepNote || '');
+    setIsCreateModalOpen(true);
+  };
+
+  const discardCreateDraft = () => {
+    clearTaskDraft(draftKey);
+    draftMemory.current = { key: draftKey, value: null };
+    setIsCreateModalOpen(false);
   };
 
   const handleAddTempStep = () => {
@@ -359,7 +372,7 @@ export default function TarefasPage() {
         const realTask = mapDbToTask(data);
         setTasks(prev=>[realTask,...prev.filter(t=>t.id!==tempId&&t.id!==realTask.id)]);
         setSelectedTaskId(prev => prev === tempId ? realTask.id : prev);
-        setIsCreateModalOpen(false);
+        discardCreateDraft();
         if (target !== currentUser.nome) notifyBell('Tarefa Atribuída', `Atribuiu "${realTask.title}" para ${target}.`);
         else notifyBell('Tarefa Criada', `Adicionada à sua fila.`);
       } else {
@@ -564,7 +577,7 @@ export default function TarefasPage() {
   };
 
   if (isLoading || !isMounted) return <div className="w-full h-full flex flex-col items-center justify-center"><Loader2 className="w-10 h-10 animate-spin opacity-70 text-brand-panel" /></div>;
-  if (authError || !currentUser) return <div className="w-full h-full flex flex-col items-center justify-center"><button onClick={handleForceLogout} className="px-6 py-3 rounded-2xl bg-brand-panel text-white font-medium"><LogOut className="w-4 h-4 mr-2 inline" />Sair</button></div>;
+  if (loadError) return <EmptyState title="Não foi possível carregar as tarefas.">Confira sua conexão e tente novamente.<Button onClick={() => setLoadAttempt(v => v + 1)}>Tentar novamente</Button></EmptyState>;
 
   return (
     <div ref={taskMotionRoot} aria-busy={recordActions.pending > 0} className={`task-workspace w-full h-full min-h-0 min-w-0 flex-1 flex flex-col animate-in fade-in duration-300 relative z-0`}>
@@ -853,7 +866,7 @@ export default function TarefasPage() {
 
       {/* Modal em portal: fora do stacking context do dashboard e acima do header. */}
       {isCreateModalOpen && <ModalShell open description={<><span className="text-xs font-semibold uppercase tracking-widest text-brand-panel">Novo Registro</span></>} size="lg" title={<>Nova Demanda ({currentUser?.setor})</>} onClose={() => !isSaving && setIsCreateModalOpen(false)} busy={isSaving || dialogAction.pending}  footer={<div className="flex flex-shrink-0 flex-col justify-end gap-3 border-t px-5 py-4 sm:flex-row sm:px-8" style={{ borderColor: 'var(--border-input)', backgroundColor: 'var(--bg-input)' }}>
-              <button type="button" disabled={isSaving} onClick={() => setIsCreateModalOpen(false)} className="w-full rounded-xl border px-6 py-3 text-sm font-semibold transition-colors hover:bg-black/5 disabled:opacity-70 dark:hover:bg-white/5 sm:w-auto" style={{ borderColor: 'var(--border-input)' }}>Cancelar</button>
+              <button type="button" disabled={isSaving} onClick={discardCreateDraft} className="w-full rounded-xl border px-6 py-3 text-sm font-semibold transition-colors hover:bg-black/5 disabled:opacity-70 dark:hover:bg-white/5 sm:w-auto" style={{ borderColor: 'var(--border-input)' }}>Cancelar</button>
               <button type="submit" form="form-criar-demanda" disabled={isSaving} className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-panel px-7 py-3 text-sm font-semibold text-white shadow-sm transition-transform hover:opacity-90 active:scale-95 disabled:opacity-70 sm:w-auto">
                 {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
                 <span>{isSaving ? 'Agendando...' : 'Salvar Tarefa'}</span>

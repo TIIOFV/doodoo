@@ -2,8 +2,8 @@ import { formatPortalDate, formatPortalTime, portalDayKey, serverNowMs } from '.
 
 export type UserStatusType = 'online' | 'ausente' | 'ocupado' | 'indisponivel' | 'offline';
 
-export const PRESENCE_HEARTBEAT_MS = 25_000;
-export const PRESENCE_TTL_MS = 100_000;
+export const PRESENCE_HEARTBEAT_MS = 60_000;
+export const PRESENCE_TTL_MS = 180_000;
 export const PRESENCE_IDLE_MS = 180_000;
 export const PRESENCE_HIDDEN_GRACE_MS = 30_000;
 
