@@ -125,8 +125,13 @@ export default function LoginPage() {
       } catch { /* Remembering the address is optional and must not prevent login. */ }
 
       if (data.session) router.push('/dashboard');
-    } catch {
-      setError('As credenciais inseridas estão incorretas. Tente novamente.');
+    } catch (error) {
+      const status = error && typeof error === 'object' && 'status' in error ? Number(error.status) : 0;
+      setError(status === 400 || status === 401
+        ? 'As credenciais inseridas estão incorretas. Tente novamente.'
+        : status === 429
+          ? 'Muitas tentativas de acesso. Aguarde um momento e tente novamente.'
+          : 'Não foi possível conectar ao serviço de acesso. Confira sua conexão e tente novamente.');
     } finally {
       setLoading(false);
     }

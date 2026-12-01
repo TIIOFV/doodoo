@@ -17,7 +17,7 @@ async function test(name, run) {
   if (process.env.DOO_TEST_FILTER && !name.includes(process.env.DOO_TEST_FILTER)) return;
   const s = createSandbox(), contexts = [], errors = [];
   s.disabledPostgresTables = new Set(['doodoo_mensagens']);
-  const open = async (user = s.a, route = '/dashboard') => {
+  const open = async (user = s.a, route = '/dashboard', virtualClock = false) => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, timezoneId: 'America/Sao_Paulo' });
     contexts.push(context); await s.attach(context, user);
     await context.addInitScript(() => {
@@ -29,6 +29,7 @@ async function test(name, run) {
       };
     });
     const p = await context.newPage(); p.setDefaultTimeout(12000);
+    if (virtualClock) await p.clock.install();
     p.on('pageerror', error => errors.push(error.message));
     await go(p, route); return p;
   };
@@ -97,9 +98,10 @@ await test('chat preview and sidebar badge update through the verified message w
 
 await test('periodic recovery handles old senders when both database events and Broadcast are absent', async (s, open) => {
   s.dropBroadcasts = true;
-  const receiver = await open();
+  const receiver = await open(s.a, '/dashboard', true);
   const text = 'Recuperação sem nenhum aviso em tempo real.';
   await post(receiver, row(s, 'recovered-missing-event', text));
+  await receiver.clock.fastForward(61000);
   await waitNotice(receiver, s, text);
   await poll(() => receiver.evaluate(() => window.__nativeItems.some(item => item.tag === 'chat:recovered-missing-event')), 'Recovered message has no popup');
   assert.equal((await saved(receiver, s.a)).filter(item => item.eventKey === 'chat:recovered-missing-event').length, 1);

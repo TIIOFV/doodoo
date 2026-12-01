@@ -122,6 +122,8 @@ export default function ConfiguracoesPage() {
   const initialized = useRef(false);
   const loadedSections = useRef(new Map<string, number>());
   const [loadingSection, setLoadingSection] = useState<string | null>(null);
+  const [sectionLoadFailed, setSectionLoadFailed] = useState<string | null>(null);
+  const [sectionAttempt, setSectionAttempt] = useState(0);
 
   const dialogAction = useDialogAction();
   const permissionActions=useRecordActions();
@@ -267,6 +269,7 @@ export default function ConfiguracoesPage() {
         const first = !initialized.current;
         setIsLoading(first);
         setLoadingSection(activeTab);
+        setSectionLoadFailed(null);
         const perfilAtual = portalProfile;
         if (perfilAtual) {
           if (first) {
@@ -297,7 +300,12 @@ export default function ConfiguracoesPage() {
           ]);
 
           if (!active) return;
-          loadedSections.current.set(activeTab, Date.now());
+          const failed = (isLideranca && (activeTab === 'usuarios' || activeTab === 'permissoes') && todosPerfis === null)
+            || (isLideranca && activeTab === 'permissoes' && permissoesDb === null)
+            || (isLideranca && activeTab === 'categorias' && catsDb === null)
+            || (isMasterAdmin && activeTab === 'logs' && (logsDb === null || canaisAdmin === null));
+          if (failed) setSectionLoadFailed(activeTab);
+          else loadedSections.current.set(activeTab, Date.now());
           if (activeTab === 'usuarios' || activeTab === 'permissoes') setTeamLoadFailed(isLideranca && todosPerfis === null);
           if (todosPerfis) setCompanyUsers(todosPerfis as DBProfile[]);
 
@@ -356,7 +364,7 @@ export default function ConfiguracoesPage() {
 
     void fetchSettingsData();
     return () => { active = false; };
-  }, [notifyBell, activeTab, portalProfile]);
+  }, [notifyBell, activeTab, portalProfile, sectionAttempt]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1094,6 +1102,10 @@ export default function ConfiguracoesPage() {
           </div>
 
           <div className="settings-content min-h-0 min-w-0 flex-1 overflow-y-auto space-y-5 custom-scrollbar">
+            {sectionLoadFailed === activeTab && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border p-4" style={solidInputStyle}>
+              <p className="text-sm">Não foi possível carregar todos os dados desta seção. Tente novamente para obter os dados atualizados.</p>
+              <button type="button" disabled={sectionLoading} className="ui-button ui-button-secondary" onClick={() => { loadedSections.current.delete(activeTab); setSectionAttempt(value => value + 1); }}>Recarregar seção</button>
+            </div>}
             {/* MEU PERFIL */}
             {activeTab === 'geral' && (
               <form id="settings-profile-form" onSubmit={handleSaveProfile} className="settings-profile-form space-y-5 max-w-3xl">

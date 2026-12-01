@@ -136,7 +136,7 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
         pending = true;
         return;
       }
-      // Once explicitly offline, don't keep bumping last_seen every 25s (keeps "Visto por último" honest).
+      // Once explicitly offline, don't keep bumping last_seen (keeps "Visto por último" honest).
       if (next === 'offline' && lastStatus === 'offline' && !force) return;
       if (!force && next === lastStatus && Date.now() - lastWrite < PRESENCE_HEARTBEAT_MS) return;
 
@@ -215,7 +215,7 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
         hiddenSince = null;
         lastActivity = Date.now();
         lease();
-        void publish(true);
+        void publish();
       } else {
         hiddenSince = Date.now();
         lease();
@@ -255,11 +255,11 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
     void publish(true);
 
     // Keep heartbeat active even in background tabs so manual statuses (Não incomodar, Ausente, Indisponível)
-    // and backgrounded sessions stay accurate instead of falsely expiring to Offline after 100s.
+    // and backgrounded sessions stay accurate until their presence lease expires.
     const heartbeat = window.setInterval(() => {
       if (manual === 'offline') return;
       lease();
-      void publish(true);
+      void publish();
     }, PRESENCE_HEARTBEAT_MS);
 
     const idleCheck = window.setInterval(() => {

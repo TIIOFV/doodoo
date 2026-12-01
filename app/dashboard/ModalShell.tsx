@@ -41,6 +41,8 @@ export default function ModalShell({ open, onClose, title, description, children
   const descriptionId = useId();
   const panel = useRef<HTMLElement>(null);
   const layer = useRef<HTMLDivElement>(null);
+  const backdropGesture = useRef<{ id: number; x: number; y: number } | null>(null);
+  const backdropClick = useRef(false);
   const options = useRef({ onClose, busy });
   useEffect(() => { options.current = { onClose, busy }; });
 
@@ -95,8 +97,19 @@ export default function ModalShell({ open, onClose, title, description, children
 
   if (!open || typeof document === 'undefined') return null;
   return createPortal(
-    <div ref={layer} className={`modal-layer${presentation === 'sheet' ? ' modal-sheet-layer' : ''}`} onClick={event => {
-      if (event.target === event.currentTarget && !busy && !destructive) onClose();
+    <div ref={layer} className={`modal-layer${presentation === 'sheet' ? ' modal-sheet-layer' : ''}`} onPointerDownCapture={event => {
+      backdropClick.current = false;
+      backdropGesture.current = event.target === event.currentTarget && event.button === 0
+        ? { id: event.pointerId, x: event.clientX, y: event.clientY } : null;
+    }} onPointerUpCapture={event => {
+      const start = backdropGesture.current;
+      backdropClick.current = !!start && start.id === event.pointerId && event.target === event.currentTarget
+        && Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 8;
+      backdropGesture.current = null;
+    }} onPointerCancel={() => { backdropGesture.current = null; backdropClick.current = false; }} onClick={event => {
+      const dismiss = backdropClick.current;
+      backdropClick.current = false;
+      if (dismiss && event.target === event.currentTarget && !busy && !destructive) onClose();
     }}>
       <section onClickCapture={event => { if (busy && (event.target as HTMLElement).closest('button')) { event.preventDefault(); event.stopPropagation(); } }} ref={panel} role={destructive ? 'alertdialog' : 'dialog'} aria-modal="true" aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined} aria-busy={busy} tabIndex={-1} className={`modal-panel modal-${size}${presentation === 'sheet' ? ' modal-sheet' : ''}`}>
         <header className="modal-header">

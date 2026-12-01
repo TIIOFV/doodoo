@@ -35,11 +35,11 @@ await test('presence save failures are visible and retry confirms the row',async
 await test('same-user tabs keep a visible session online and synchronize manual preference',async(s,open)=>{
  const p=await open();await chat(p);const q=await p.context().newPage();await chat(q);await poll(()=>s.a.status_presenca==='online','presence missing');
  await q.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'hidden'});document.dispatchEvent(new Event('visibilitychange'));});await p.waitForTimeout(350);assert.equal(s.a.status_presenca,'online','hidden tab overwrote visible tab');
- await p.getByLabel('Meu status no chat').selectOption('indisponivel');await poll(async()=>await q.getByLabel('Meu status no chat').inputValue()==='indisponivel','manual preference not synced');await q.close();assert.equal(s.a.status_presenca,'indisponivel');
+ await p.getByLabel('Meu status no chat').selectOption('indisponivel');await poll(async()=>await q.getByLabel('Meu status no chat').inputValue()==='indisponivel','manual preference not synced');await poll(()=>s.a.status_presenca==='indisponivel','manual status not persisted');await q.close();await poll(()=>s.a.status_presenca==='indisponivel','closing tab changed manual status');
 });
 
 await test('peer does not become away between heartbeats and stale presence expires on screen',async(s,open)=>{
- s.b.status_presenca='online';s.b.last_seen=new Date(Date.now()-50000).toISOString();const p=await open();await chat(p);await p.getByPlaceholder('Iniciar ou procurar conversa...').fill('Bruno');await p.getByText('Bruno Teste',{exact:true}).first().click();await p.locator('.chat-conversation-header').getByText(/Online/).waitFor();await p.clock.install();await p.clock.fastForward(55000);await p.locator('.chat-conversation-header').getByText(/Offline/).waitFor();assert.equal(s.b.status_presenca,'online','display expiry must not mutate peer profile');
+ s.b.status_presenca='online';s.b.last_seen=new Date(Date.now()-50000).toISOString();const p=await open();await chat(p);await p.getByPlaceholder('Iniciar ou procurar conversa...').fill('Bruno');await p.getByText('Bruno Teste',{exact:true}).first().click();await p.locator('.chat-conversation-header').getByText(/Online/).waitFor();await p.clock.install();await p.clock.fastForward(135000);await p.locator('.chat-conversation-header').getByText(/Offline/).waitFor();assert.equal(s.b.status_presenca,'online','display expiry must not mutate peer profile');
 });
 
 await test('typing stays visible through long input, stops on blur and switching does not publish saved drafts',async(s,open)=>{

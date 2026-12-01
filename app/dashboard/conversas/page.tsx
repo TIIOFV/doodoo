@@ -1,5 +1,6 @@
 'use client';
 import './chat-workspace.css';
+import { readHistoryPage, readInitialHistory, type HistoryCursor } from '../../lib/chatHistory';
 import { primaryActionStyle } from '@/app/components/BrandMark';
 import dynamic from 'next/dynamic';
 const ChatGameModal = dynamic(() => import('./ChatGameModal'));
@@ -169,6 +170,12 @@ function ChatWorkspace() {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [messagesError, setMessagesError] = useState(false);
+  const [historyCursor, setHistoryCursor] = useState<HistoryCursor | null>(null);
+  const [olderBusy, setOlderBusy] = useState(false);
+  const [olderFailed, setOlderFailed] = useState(false);
+  const olderRequest = useRef(false);
+  const messageListRef = useRef<HTMLDivElement>(null);
+  const historyAnchor = useRef<{ id: string; top: number } | null>(null);
   const messageRequest = useRef(0);
 
   const [channels, setChannels] = useState<ChatChannel[]>([]);
@@ -231,6 +238,7 @@ function ChatWorkspace() {
   const [eventLocation, setEventLocation] = useState('');
   const setActiveChatId = useCallback((action: React.SetStateAction<string|null>) => {
     const next = typeof action==='function'?action(activeChatIdRef.current):action;
+    if(next!==activeChatIdRef.current){setHistoryCursor(null);setOlderBusy(false);setOlderFailed(false);historyAnchor.current=null;olderRequest.current=false;}
     if(next!==activeChatIdRef.current){messageRequest.current++;setMessagesLoading(false);setMessagesError(false);setFocusedMessageId(null);focusedScroll.current=null;setIsInfoDrawerOpen(false);setUrgentChannelId(null);setMessageSearch('');setAwayFromBottom(false);setReplyingTo(null);setEditingMessage(null);setShowEmojiPicker(false);setShowGamePicker(false);setActiveGameMessageId(null);setActiveMessages([]);setChatNotes([]);stickToBottom.current=true;}
     activeChatIdRef.current=next;setChatSelection(next);
   }, [setIsInfoDrawerOpen, setActiveGameMessageId]);
@@ -249,12 +257,13 @@ function ChatWorkspace() {
 
   useEffect(()=>{
     if(!currentUser)return;
-    let mounted=true,loading=false;
+    let mounted=true,loading=false,lastRefresh=Date.now(),checkingMembership=false,lastMembershipCheck=0;
     const refresh=async()=>{
-      if(loading||document.visibilityState!=='visible')return;loading=true;
+      if(loading||document.visibilityState!=='visible'||Date.now()-lastRefresh<180000)return;loading=true;
       try{
         const [{data:profiles,error:profilesError},{data:rows,error:channelsError}]=await Promise.all([supabase.from('doodoo_perfis').select('*').eq('status','ativo'),supabase.from('doodoo_canais').select('*')]);
         if(!mounted)return;
+        if(!profilesError&&!channelsError)lastRefresh=Date.now();
         if(!profilesError&&profiles)setTeamMembers(profiles);
         if(!channelsError&&rows){
           const permitted=rows.filter(c=>c.membros?.some((m:Member)=>m.user_id===currentUser.user_id));
@@ -273,7 +282,27 @@ function ChatWorkspace() {
         }
       }catch{ /* Keep the last directory snapshot until the next successful refresh. */ }finally{loading=false;}
     };
-    const timer=setInterval(()=>void refresh(),30000),visible=()=>{void refresh();};
+    const visible=()=>{
+      void refresh();
+      const id=activeChatIdRef.current;
+      if(document.visibilityState!=='visible'||!id||id.startsWith('temp_')||checkingMembership||Date.now()-lastMembershipCheck<2000)return;
+      checkingMembership=true;
+      lastMembershipCheck=Date.now();
+      // Check just the open room on return, so membership revocation does not
+      // wait for a full directory refresh when Realtime no longer exposes it.
+      void (async()=>{
+        try{
+          const {data,error}=await supabase.from('doodoo_canais').select('id,membros').eq('id',id).maybeSingle();
+          if(!mounted||error||activeChatIdRef.current!==id)return;
+          if(!data?.membros?.some((m:Member)=>m.user_id===currentUser.user_id)){
+            setActiveChatId(null);setIsInfoDrawerOpen(false);
+            setChannels(prev=>prev.filter(c=>c.id!==id));
+          }
+        }catch{ /* Preserve the room on transient network failures. */ }
+        finally{checkingMembership=false;}
+      })();
+    };
+    const timer=setInterval(()=>void refresh(),180000);
     window.addEventListener('online',visible);window.addEventListener('focus',visible);document.addEventListener('visibilitychange',visible);
     return()=>{mounted=false;clearInterval(timer);window.removeEventListener('online',visible);window.removeEventListener('focus',visible);document.removeEventListener('visibilitychange',visible);};
   },[currentUser, setActiveChatId]);
@@ -510,18 +539,17 @@ function ChatWorkspace() {
   },[]);
   const fetchMessagesForActiveChannel = useCallback((channelId: string) => {
     const request = ++messageRequest.current;
+    olderRequest.current = false; setOlderBusy(false); historyAnchor.current = null;
     const startedAt = serverNowMs();
     setMessagesLoading(true);
     setMessagesError(false);
     const seteDias = serverNowDate();
     seteDias.setDate(seteDias.getDate() - 7);
 
-    return supabase
-      .from('doodoo_mensagens')
-      .select('*')
-      .eq('canal_id', channelId)
-      .gte('created_at', seteDias.toISOString())
-      .order('created_at', { ascending: true }).then(async ({data:msgData,error:messagesError}) => {
+    const focusedId = new URLSearchParams(window.location.search).get('messageId');
+    return readInitialHistory(supabase, channelId, seteDias.toISOString(), focusedId)
+      .then(page => ({ data: page.rows, cursor: page.next, error: null }), error => ({ data: null, cursor: null, error }))
+      .then(async ({data:msgData,cursor,error:messagesError}) => {
 
     if (activeChatIdRef.current !== channelId || request !== messageRequest.current) return;
     setMessagesLoading(false);
@@ -531,6 +559,8 @@ function ChatWorkspace() {
       return;
     }
     if (msgData) {
+      setHistoryCursor(cursor);
+      setOlderFailed(false);
       msgData.forEach(m=>seenMessageIds.current.add(m.id));
       const mapped = msgData.map(mapDbToMessage);
       const pending=currentUser?pendingOutgoing(currentUser.user_id).filter(m=>m.canal_id===channelId):[];
@@ -552,8 +582,13 @@ function ChatWorkspace() {
 
         if (unreadMsgs.length > 0) {
           if (currentUser.read_receipts === true) {
-             const result=await Promise.allSettled(unreadMsgs.map(m=>mergeMetadata(m.id,value=>({...value,lidoPor:Array.from(new Set([...(value.lidoPor||[]),currentUser.nome]))}))));
-             if(result.every(r=>r.status==='fulfilled'))setChannels(prev=>prev.map(c=>c.id===channelId?{...c,unread:0}:c));
+             let allSynced = true;
+             for(let offset=0;offset<unreadMsgs.length;offset+=12){
+               if(activeChatIdRef.current!==channelId||request!==messageRequest.current)return;
+               const result=await Promise.allSettled(unreadMsgs.slice(offset,offset+12).map(m=>mergeMetadata(m.id,value=>({...value,lidoPor:Array.from(new Set([...(value.lidoPor||[]),currentUser.nome]))}))));
+               if(result.some(r=>r.status==='rejected'))allSynced=false;
+             }
+             if(allSynced)setChannels(prev=>prev.map(c=>c.id===channelId?{...c,unread:0}:c));
              else notifyBell('Leitura não sincronizada','Não foi possível confirmar todas as leituras. Tente reconectar.');
           } else {
              setChannels(prev => prev.map(c => c.id === channelId ? { ...c, unread: 0 } : c));
@@ -565,6 +600,40 @@ function ChatWorkspace() {
     }
     });
   }, [currentUser, mergeMetadata, notifyBell]);
+
+  const loadOlderMessages = async () => {
+    const channelId = activeChatIdRef.current;
+    if (!channelId || !historyCursor || olderRequest.current || messagesLoading) return;
+    const request = messageRequest.current;
+    olderRequest.current = true; setOlderBusy(true); setOlderFailed(false);
+    const since = serverNowDate(); since.setDate(since.getDate() - 7);
+    try {
+      const page = await readHistoryPage(supabase, channelId, since.toISOString(), historyCursor);
+      if (activeChatIdRef.current !== channelId || request !== messageRequest.current) return;
+      const first = messageListRef.current?.querySelector<HTMLElement>('[data-message-id]');
+      historyAnchor.current = first ? { id: first.dataset.messageId!, top: first.getBoundingClientRect().top } : null;
+      stickToBottom.current = false;
+      for (const row of page.rows) seenMessageIds.current.add(row.id);
+      setActiveMessages(previous => [...page.rows.filter(row => !previous.some(message => message.id === row.id)).map(mapDbToMessage), ...previous]);
+      setHistoryCursor(page.next);
+      if (currentUser?.read_receipts === true) {
+        const unread = page.rows.filter(row => row.sender_id !== currentUser.user_id && !row.metadata?.lidoPor?.includes(currentUser.nome));
+        for (let offset = 0; offset < unread.length; offset += 12) {
+          if (activeChatIdRef.current !== channelId || request !== messageRequest.current) return;
+          const result = await Promise.allSettled(unread.slice(offset, offset + 12).map(row => mergeMetadata(row.id, value => ({ ...value, lidoPor: [...new Set([...(value.lidoPor || []), currentUser.nome])] }))));
+          if (result.some(row => row.status === 'rejected')) notifyBell('Leitura não sincronizada', 'Não foi possível confirmar todas as leituras. Tente atualizar a conversa.');
+        }
+      }
+    } catch { if (activeChatIdRef.current === channelId && request === messageRequest.current) setOlderFailed(true); }
+    finally { if (activeChatIdRef.current === channelId && request === messageRequest.current) { olderRequest.current = false; setOlderBusy(false); } }
+  };
+  useLayoutEffect(() => {
+    const anchor = historyAnchor.current, list = messageListRef.current;
+    if (!anchor || !list) return;
+    const element = [...list.querySelectorAll<HTMLElement>('[data-message-id]')].find(node => node.dataset.messageId === anchor.id);
+    if (element) list.scrollTop += element.getBoundingClientRect().top - anchor.top;
+    historyAnchor.current = null;
+  }, [activeMessages]);
 
   useEffect(() => {
     if (!activeChatId) return;
@@ -1846,6 +1915,7 @@ function ChatWorkspace() {
             {messagesError && <div className="chat-message-feedback" role="alert"><span>Não foi possível atualizar as mensagens.</span><button type="button" onClick={() => void fetchMessagesForActiveChannel(activeChat.id)}>Tentar novamente</button></div>}
             {messagesLoading && <div className="chat-message-feedback" role="status"><Loader2 className="w-3.5 h-3.5 animate-spin" /><span>Carregando mensagens…</span></div>}
             <div
+              ref={messageListRef}
               onScroll={(event) => {
                 const el = event.currentTarget;
                 stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -1856,6 +1926,8 @@ function ChatWorkspace() {
               aria-busy={messagesLoading}
             >
               {!messagesLoading && !messagesError && filteredMessages.length === 0 && <div className="chat-history-empty"><MessageSquare className="w-7 h-7" /><p>{messageSearch.trim() ? 'Nenhuma mensagem encontrada.' : 'Nenhuma mensagem nos últimos sete dias.'}</p><span>{messageSearch.trim() ? 'Tente outro termo ou limpe a pesquisa.' : 'Envie uma mensagem para começar a conversa.'}</span></div>}
+              {historyCursor && <div className="flex justify-center py-3"><button type="button" className="ui-button ui-button-secondary text-sm" disabled={olderBusy || messagesLoading} onClick={() => void loadOlderMessages()}>{olderBusy ? 'Carregando anteriores…' : olderFailed ? 'Tentar carregar anteriores' : 'Carregar mensagens anteriores'}</button></div>}
+              {olderFailed && <p role="alert" className="text-center text-sm">Não foi possível carregar o histórico anterior. As mensagens atuais continuam disponíveis.</p>}
               {filteredMessages.map((msg, index) => {
                 const isMe = msg.sender_id === currentUser.user_id;
                 const hasAccepted = msg.acceptedBy?.includes(currentUser.nome);

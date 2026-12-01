@@ -6,6 +6,7 @@ import { primaryActionStyle } from '@/app/components/BrandMark';
 import { Button, inputStyle, panelStyle } from '@/app/components/ui';
 import { notify as notifyBell, searchKey } from '@/app/lib/domain';
 import { useHydrated } from '@/app/lib/useHydrated';
+import { formatPortalDateTime } from '@/app/lib/serverClock';
 import {
   ArrowLeft,
   Calendar,
@@ -31,7 +32,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import ModalShell from '../ModalShell';
 import { useDialogAction } from '../useDialogAction';
@@ -56,6 +57,8 @@ export default function AnotacoesPage() {
   const [notes, setNotes] = useState<NoteItem[]>([]);
   const [orphanDrafts, setOrphanDrafts] = useState<{ id: string; patch: NotePatch }[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const drafts = useNoteDrafts(userId);
@@ -77,6 +80,8 @@ export default function AnotacoesPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const noteTitleRef = useRef<HTMLTextAreaElement>(null);
   const noteContentRef = useRef<HTMLTextAreaElement>(null);
+  const contentSelection = useRef<{ noteId: string; start: number; end: number } | null>(null);
+  const pendingContentInsertion = useRef<{ noteId: string; el: HTMLTextAreaElement; content: string; caret: number; scrollTop: number; scrollLeft: number } | null>(null);
   const [focusMode, setFocusMode] = useState(false);
   const [sortBy, setSortBy] = useState<'recent' | 'title'>('recent');
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
@@ -109,6 +114,7 @@ export default function AnotacoesPage() {
     const fetchUserAndNotes = async () => {
       try {
         setIsLoading(!loadedAt.current);
+        setLoadFailed(false);
         const { data: notasData, error: notesError } = await supabase
           .from('doodoo_notas')
           .select('*')
@@ -116,9 +122,8 @@ export default function AnotacoesPage() {
           .order('updated_at', { ascending: false });
 
         if (!active) return;
-        if (notesError) {
-          notifyBell('Erro ao carregar', 'Não foi possível carregar as anotações. Recarregue para tentar novamente.');
-        }
+        if (notesError) throw notesError;
+        if (!notasData) throw new Error('Notes response unavailable');
         if (notasData) {
           try {
             setOrphanDrafts(storedNoteDrafts(userId).filter((d) => !notasData.some((n) => n.id === d.id)));
@@ -143,12 +148,15 @@ export default function AnotacoesPage() {
           }
         }
       } catch {
-        if (active) notifyBell('Erro ao carregar', 'Não foi possível carregar as anotações.');
+        if (active) {
+          setLoadFailed(true);
+          notifyBell('Erro ao carregar', 'Não foi possível carregar as anotações.');
+        }
       } finally { if (active) setIsLoading(false); }
     };
     void fetchUserAndNotes();
     return () => { active = false; };
-  }, [userId]);
+  }, [userId, loadAttempt]);
 
   const handleDirectCreateNote = async (title: string, content: string, folder: string) => {
     if (!userId || !title.trim()) return false;
@@ -218,11 +226,13 @@ export default function AnotacoesPage() {
       title: 'Excluir Anotação',
       message: 'A anotação será removida permanentemente do sistema.',
       onConfirm: async () => {
-        const { error } = await supabase.from('doodoo_notas').delete().eq('id', id).eq('usuario_id', userId);
+        if (!(await drafts.flushAll())) throw new Error('Salve ou recupere suas alterações antes de excluir a anotação.');
+        const { data, error } = await supabase.from('doodoo_notas').delete().eq('id', id).eq('usuario_id', userId).select('id').single();
         if (error) throw error;
+        if (!data || data.id !== id) throw new Error('A exclusão não foi confirmada. Verifique seu acesso e tente novamente.');
         drafts.forget(id);
         setNotes((prev) => prev.filter((n) => n.id !== id));
-        setSelectedNoteId(null);
+        setSelectedNoteId(previous => previous === id ? null : previous);
         notifyBell('Nota Excluída', 'A anotação foi removida.');
         setConfirmModal((prev) => ({ ...prev, isOpen: false }));
       },
@@ -245,6 +255,10 @@ export default function AnotacoesPage() {
     );
   };
 
+  const rememberContentSelection = (el: HTMLTextAreaElement) => {
+    if (selectedNote) contentSelection.current = { noteId: selectedNote.id, start: el.selectionStart, end: el.selectionEnd };
+  };
+
   const insertSnippet = (snippet: string) => {
     if (!selectedNote) return;
     const el = noteContentRef.current;
@@ -254,17 +268,19 @@ export default function AnotacoesPage() {
       return;
     }
     const isFocused = document.activeElement === el;
-    const start = isFocused ? (el.selectionStart ?? current.length) : current.length;
-    const end = isFocused ? (el.selectionEnd ?? current.length) : current.length;
-    const needsNewline = start > 0 && current[start - 1] !== '\n' && !snippet.startsWith('\n');
+    const remembered = contentSelection.current?.noteId === selectedNote.id ? contentSelection.current : null;
+    const hasPosition = isFocused || remembered !== null;
+    const start = Math.min(current.length, Math.max(0, isFocused ? el.selectionStart : remembered?.start ?? current.length));
+    const end = Math.min(current.length, Math.max(start, isFocused ? el.selectionEnd : remembered?.end ?? current.length));
+    // Preserve the exact insertion point. Only a shortcut used before entering
+    // this note's editor keeps the previous append-on-a-new-line behavior.
+    const needsNewline = !hasPosition && start > 0 && current[start - 1] !== '\n' && !snippet.startsWith('\n');
     const inserted = (needsNewline ? '\n' : '') + snippet;
     const next = current.slice(0, start) + inserted + current.slice(end);
+    const caret = start + inserted.length;
+    contentSelection.current = { noteId: selectedNote.id, start: caret, end: caret };
+    pendingContentInsertion.current = { noteId: selectedNote.id, el, content: next, caret, scrollTop: el.scrollTop, scrollLeft: el.scrollLeft };
     handleUpdateNote(selectedNote.id, { content: next });
-    window.requestAnimationFrame(() => {
-      el.focus();
-      const caret = start + inserted.length;
-      el.setSelectionRange(caret, caret);
-    });
   };
 
   const handleCopyNote = async () => {
@@ -301,6 +317,21 @@ export default function AnotacoesPage() {
 
   const selectedNote = notes.find((n) => n.id === selectedNoteId) || null;
 
+  // Restore the caret with the committed value, before typing can land on the
+  // toolbar button. A delayed animation frame can lose the first keystrokes.
+  useLayoutEffect(() => {
+    const pending = pendingContentInsertion.current;
+    if (!pending) return;
+    pendingContentInsertion.current = null;
+    const { el, noteId, content, caret, scrollTop, scrollLeft } = pending;
+    if (selectedNote?.id !== noteId || !el.isConnected || noteContentRef.current !== el || el.value !== content) return;
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(caret, caret);
+    el.scrollTop = scrollTop;
+    el.scrollLeft = scrollLeft;
+    contentSelection.current = { noteId, start: caret, end: caret };
+  });
+
   useEffect(() => {
     const node = noteTitleRef.current;
     if (!node) return;
@@ -327,9 +358,7 @@ export default function AnotacoesPage() {
 
   const formatTime = (dateStr: string) => {
     if (!isMounted || !dateStr) return '';
-    const date = new Date(dateStr);
-    if (Number.isNaN(date.getTime())) return '';
-    return `${date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })} às ${date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+    return formatPortalDateTime(dateStr);
   };
 
   const selectedWordCount = selectedNote ? selectedNote.content.trim().split(/\s+/).filter(Boolean).length : 0;
@@ -354,6 +383,10 @@ export default function AnotacoesPage() {
       data-focus={focusMode && Boolean(selectedNoteId)}
       className="notes-workspace w-full h-full min-h-0 min-w-0 flex-1 flex flex-col pb-0 relative z-0"
     >
+      {loadFailed && <div role="alert" className="shrink-0 flex flex-wrap items-center gap-3 border rounded-xl p-3 mb-3" style={solidInputStyle}>
+        <p className="text-sm">Não foi possível carregar suas anotações. Seus rascunhos continuam preservados.</p>
+        <Button variant="secondary" onClick={() => setLoadAttempt(value => value + 1)}>Tentar carregar anotações</Button>
+      </div>}
       {orphanDrafts.length > 0 && (
         <div role="alert" className="shrink-0 flex flex-wrap items-center gap-3 border rounded-xl p-3 mb-3" style={solidInputStyle}>
           <p className="text-sm">Há rascunhos de notas removidas ou indisponíveis. Recupere como uma nova nota privada.</p>
@@ -857,10 +890,17 @@ export default function AnotacoesPage() {
               {/* Corpo da Anotação */}
               <div className="notes-content min-w-0 flex-1 flex min-h-0 flex-col">
                 <textarea
+                  key={selectedNote.id}
                   ref={noteContentRef}
                   aria-label="Conteúdo da anotação"
                   value={selectedNote.content || ''}
-                  onChange={(e) => handleUpdateNote(selectedNote.id, { content: e.target.value })}
+                  onChange={(e) => {
+                    rememberContentSelection(e.currentTarget);
+                    handleUpdateNote(selectedNote.id, { content: e.target.value });
+                  }}
+                  onSelect={(e) => rememberContentSelection(e.currentTarget)}
+                  onFocus={(e) => rememberContentSelection(e.currentTarget)}
+                  onBlur={(e) => rememberContentSelection(e.currentTarget)}
                   placeholder="Comece a escrever suas ideias, atas ou rascunhos aqui..."
                   className="w-full flex-1 outline-none resize-none bg-transparent custom-scrollbar"
                 />
@@ -1068,6 +1108,7 @@ export default function AnotacoesPage() {
               <button
                 type="button"
                 onClick={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
+                disabled={dialogAction.pending}
                 className="w-full sm:w-auto px-5 py-2.5 rounded-xl border text-sm font-semibold cursor-pointer hover:bg-[var(--surface-hover)] transition-colors"
                 style={{ borderColor: 'var(--border-input)' }}
               >
@@ -1076,9 +1117,10 @@ export default function AnotacoesPage() {
               <button
                 type="button"
                 onClick={() => dialogAction.run(confirmModal.onConfirm)}
+                disabled={dialogAction.pending}
                 className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-semibold cursor-pointer transition-colors shadow-sm"
               >
-                Sim, Excluir
+                {dialogAction.pending ? 'Excluindo…' : 'Sim, Excluir'}
               </button>
             </div>
           }

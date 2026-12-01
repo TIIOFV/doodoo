@@ -1,7 +1,17 @@
 import type { Metadata, Viewport } from 'next';
+import localFont from 'next/font/local';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { PwaProvider } from './components/PwaProvider';
 import './globals.css';
+
+const portalFont = localFont({
+  src: './fonts/InterVariable.woff2',
+  variable: '--font-portal',
+  weight: '100 900',
+  display: 'swap',
+  fallback: ['Arial', 'sans-serif'],
+  adjustFontFallback: 'Arial',
+});
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -31,7 +41,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="pt-BR">
+    <html lang="pt-BR" className={portalFont.variable}>
       {/* Meta tags exigidas para comportamento PWA nativo no iPhone/Android */}
       <head>
         <link rel="manifest" href="/manifest.json" />

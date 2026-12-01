@@ -1,6 +1,6 @@
-@import "tailwindcss";
+@import "tailwindcss" source("./");
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
-@theme inline { --color-brand-panel: var(--btn-primary); }
+@theme inline { --color-brand-panel: var(--btn-primary); --font-sans: var(--font-portal), Arial, sans-serif; }
 
 :root {
  --bg-page:#f8fafc; --bg-card:#fff; --bg-input:#f8fafc; --text-main:#0f172a; --text-muted:#64748b; --border-input:#e2e8f0;
@@ -80,7 +80,9 @@
  background-image:linear-gradient(to right,rgb(255 255 255 / .055) 1px,transparent 1px),linear-gradient(to bottom,rgb(255 255 255 / .055) 1px,transparent 1px);
  background-size:48px 48px;
 }
-html,body { min-width:0; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; background:var(--bg-page); color:var(--text-main); font-size:14px; line-height:1.5; -webkit-font-smoothing:antialiased; }
+html,body { min-width:0; font-family:var(--font-portal),Arial,sans-serif; background:var(--bg-page); color:var(--text-main); line-height:1.5; font-optical-sizing:auto; }
+html { font-size:100%; -webkit-text-size-adjust:100%; text-size-adjust:100%; }
+body { font-size:14px; }
 *,*::before,*::after { box-sizing:border-box; }
 button,a,input,select,textarea { -webkit-tap-highlight-color:transparent; }
 :where(button,a,input,select,textarea,[tabindex]):focus-visible { outline:3px solid var(--focus-ring); outline-offset:3px; }

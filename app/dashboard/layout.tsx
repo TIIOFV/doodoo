@@ -5,6 +5,7 @@ import { gameLabel, type GameKind } from '../lib/chatGames';
 import type { UserStatusType } from '../lib/chatPresence';
 import { startChatMessageRecovery } from '../lib/chatMessageRecovery';
 import { chatNotification } from '../lib/chatNotification';
+import { observePortalSession } from '../lib/portalSession';
 import type { MessageRow } from '../lib/models';
 import {
   getDesktopNotificationPermission,
@@ -62,6 +63,8 @@ interface DBProfile {
   avatar_url?: string;
   status?: string;
   status_presenca?: UserStatusType;
+  read_receipts?: boolean;
+  email_notifications?: boolean;
 }
 
 interface AppNotification {
@@ -181,6 +184,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [allowedTabs, setAllowedTabs] = useState<string[]>([]);
   const portalAccess = useMemo(() => currentUser ? { profile: currentUser, allowed: allowedTabs } : null, [currentUser, allowedTabs]);
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [sessionLoadFailed, setSessionLoadFailed] = useState(false);
+  const retrySession = useRef<() => void>(() => {});
   const sessionId = session?.user.id;
   const [accessVersion, setAccessVersion] = useState(0);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
@@ -190,7 +195,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const portalPresence = usePortalPresence(currentUser?.user_id === sessionId ? currentUser : null, allowedTabs.includes('chat'));
   const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
-  const [authError, setAuthError] = useState(false);
+  const [accessIssue, setAccessIssue] = useState<'unavailable' | 'denied' | null>(null);
 
   const [mobileChatActive, setHideBottomNavOnMobile] = useState(false);
   const hideBottomNavOnMobile = mobileChatActive && pathname.startsWith('/dashboard/conversas');
@@ -210,23 +215,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   useEffect(() => startServerClockSync(), []);
 
   useEffect(() => {
-    let mounted = true;
-    supabase.auth
-      .getSession()
-      .then(({ data, error }) => {
-        if (mounted) setSession(error ? null : data.session);
-      })
-      .catch(() => {
-        if (mounted) setSession(null);
-      });
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, next) => {
-      if (mounted) setSession(next);
-    });
+    const observer = observePortalSession(supabase, setSession, setSessionLoadFailed);
+    retrySession.current = () => { void observer.retry(); };
     return () => {
-      mounted = false;
-      subscription.unsubscribe();
+      retrySession.current = () => {};
+      observer.stop();
     };
   }, []);
 
@@ -255,24 +248,45 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   useEffect(() => {
     let active = true;
+    let loading = false, retryNeeded = false, attempts = 0, lastAttempt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
-      if (!sessionId) return;
+      if (!sessionId || !active || loading) return;
+      loading = true;
+      lastAttempt = Date.now();
+      clearTimeout(timer);
       try {
-        const [profileResult, permissionResult] = await Promise.all([
+        const readAccess = () => Promise.all([
           supabase.from('doodoo_perfis').select('*').eq('user_id', sessionId).maybeSingle(),
           supabase.from('doodoo_permissoes').select('*'),
         ]);
+        let [profileResult, permissionResult] = await readAccess();
+        if (!active) return;
+        if (profileResult.status === 401 || permissionResult.status === 401) {
+          const refreshed = await supabase.auth.refreshSession();
+          if (refreshed.error) throw refreshed.error;
+          if (!active || refreshed.data.session?.user.id !== sessionId) return;
+          [profileResult, permissionResult] = await readAccess();
+        }
         const { data: profile, error: profileError } = profileResult;
         const { data: permissions, error } = permissionResult;
-        if (profileError || !profile || profile.status === 'bloqueado') throw new Error('Access unavailable');
-        if (error) throw error;
         if (!active) return;
+        if (profileResult.status === 403 || permissionResult.status === 403 || (!profileError && (!profile || profile.status === 'bloqueado'))) {
+          retryNeeded = false;
+          setCurrentUser(null);
+          setAllowedTabs([]);
+          setAccessIssue('denied');
+          return;
+        }
+        if (profileError || error) throw profileError || error;
+        if (!profile) throw new Error('Profile unavailable');
         const tabs = (permissions || [])
           .filter((p) => p.cargos_permitidos?.includes(profile.cargo) || p.usuarios_permitidos?.includes(profile.user_id))
           .map((p) => p.aba_key.replace('tarefas_todas', 'tarefas').replace('tarefas_minha', 'tarefas'));
         setAllowedTabs(Array.from(new Set(tabs)));
         setCurrentUser(profile as DBProfile);
-        setAuthError(false);
+        setAccessIssue(null);
+        retryNeeded = false; attempts = 0;
 
         setFeedback(null);
         try {
@@ -298,14 +312,29 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           setNotifications([]);
         }
       } catch {
-        if (active) setAuthError(true);
+        if (active) {
+          retryNeeded = true;
+          setAccessIssue('unavailable');
+          timer = setTimeout(() => { void load(); }, Math.min(60_000, 4000 * 2 ** Math.min(attempts++, 4)));
+        }
       } finally {
+        loading = false;
         if (active) setIsLoading(false);
       }
     };
     void load();
+    const onReturn = () => {
+      if (retryNeeded && document.visibilityState === 'visible' && Date.now() - lastAttempt >= 1000) void load();
+    };
+    window.addEventListener('online', onReturn);
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
     return () => {
       active = false;
+      clearTimeout(timer);
+      window.removeEventListener('online', onReturn);
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
     };
   }, [sessionId, accessVersion]);
 
@@ -328,7 +357,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     let unreadCheckedAt = 0;
     let unreadRefreshing = false;
     const refreshUnread = async () => {
-      if (unreadRefreshing || Date.now() - unreadCheckedAt < 30000 || window.location.pathname.startsWith('/dashboard/conversas')) return;
+      if (unreadRefreshing || Date.now() - unreadCheckedAt < 180000 || window.location.pathname.startsWith('/dashboard/conversas')) return;
       unreadRefreshing = true;
       try {
         const ids = [...meusCanaisRef.current];
@@ -345,7 +374,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       if (!allowedTabs.includes('chat')) return;
       if (force) { channelsCheckedAt = 0; unreadCheckedAt = 0; }
       if (channelRefresh) return channelRefresh;
-      if (Date.now() - channelsCheckedAt < 30000) {
+      if (Date.now() - channelsCheckedAt < 180000) {
         void refreshUnread();
         return meusCanaisRef.current;
       }
@@ -560,9 +589,23 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             )
           ) {
             setCurrentUser(null);
+            setAllowedTabs([]);
+            if (payload.new.status === 'bloqueado') {
+              setAccessIssue('denied');
+            }
             setAccessVersion((v) => v + 1);
-          } else if ('avatar_url' in payload.new)
-            setCurrentUser((prev) => (prev && prev.avatar_url !== payload.new.avatar_url ? { ...prev, avatar_url: payload.new.avatar_url } : prev));
+          } else {
+            // Presence heartbeats must not rerender the portal. Preferences must
+            // propagate to chat immediately after changing them in Settings.
+            setCurrentUser(prev => {
+              if (!prev) return prev;
+              const next = { ...prev };
+              for (const field of ['avatar_url', 'read_receipts', 'email_notifications'] as const) {
+                if (field in payload.new) Object.assign(next, { [field]: payload.new[field] });
+              }
+              return next.avatar_url === prev.avatar_url && next.read_receipts === prev.read_receipts && next.email_notifications === prev.email_notifications ? prev : next;
+            });
+          }
         }
       )
       .on('postgres_changes', { event: '*', schema: 'public', table: 'doodoo_permissoes' }, () => {
@@ -578,12 +621,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         void refreshMyChannelsAndUnread(true);
       });
 
-    globalListener.subscribe();
     const recovery = allowedTabs.includes('chat') ? startChatMessageRecovery({
       client: supabase, userId: currentUser.user_id, userName: currentUser.nome,
       channelIds: async () => { const ids = await refreshMyChannelsAndUnread(); return listening ? ids : undefined; },
       receive: handleIncomingChatMessage, status: setChatNotificationSyncFailed,
+      hasReceived: id => seenChatMessages.has(id),
     }) : null;
+    globalListener.subscribe(status => {
+      recovery?.setRealtimeConnected(status === 'SUBSCRIBED');
+    });
 
     // Instant Realtime Broadcast channel for Spark-style Buzz ("Vibrar tela") so alerts trigger in <100ms
     // across ANY portal page even if postgres_changes experiences WAL lag or reconnection.
@@ -1046,7 +1092,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       /* Never block sign-out. */
     }
     try {
-      const result = await supabase.auth.signOut();
+      const result = await supabase.auth.signOut({ scope: 'local' });
       // This SDK can clear the local session even when remote revocation fails.
       // Confirm the local outcome so a successful exit never gets stuck on an expired-session screen.
       const remaining = await supabase.auth.getSession();
@@ -1069,10 +1115,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       : urlIris;
   };
 
-  if (session === undefined || (sessionId && (isLoading || currentUser?.user_id !== sessionId) && !authError))
+  if (sessionLoadFailed && !sessionId) return <EmptyState title="Não foi possível verificar sua sessão.">
+    Confira sua conexão e tente novamente.
+    <button type="button" className="ui-button ui-button-primary" onClick={() => retrySession.current()}>Tentar novamente</button>
+  </EmptyState>;
+
+  if (session === undefined || (sessionId && (isLoading || currentUser?.user_id !== sessionId) && !accessIssue))
     return <LoadingState label="Verificando acesso..." />;
 
-  if (!sessionId || authError || !currentUser) {
+  if (sessionId && (accessIssue || !currentUser)) return <EmptyState title={accessIssue === 'denied' ? 'Acesso não permitido' : 'Não foi possível verificar seu acesso.'}>
+    {accessIssue === 'denied' ? 'Seu perfil está bloqueado ou sem acesso ao portal. Procure o administrador.' : 'Confira sua conexão. Você pode tentar novamente sem sair da sua conta.'}
+    <button type="button" className="ui-button ui-button-primary" onClick={() => { setIsLoading(true); setAccessIssue(null); setAccessVersion(v => v + 1); }}>Tentar novamente</button>
+    {accessIssue === 'denied' && <button type="button" className="ui-button ui-button-secondary" onClick={handleLogout}>Sair</button>}
+  </EmptyState>;
+
+  if (!sessionId || !currentUser) {
     return (
       <div
         className="fixed inset-0 z-50 flex flex-col items-center justify-center px-4 transition-colors duration-300"

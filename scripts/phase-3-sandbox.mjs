@@ -31,7 +31,12 @@ export function createSandbox({origin='http://127.0.0.1:3300'}={}) {
  };
  const same=(value,raw)=>{if(raw==='null')return value==null;try{return JSON.stringify(value)===JSON.stringify(JSON.parse(raw))}catch{return String(value)===raw}};
  const matches=(row,url)=>[...url.searchParams].every(([column,value])=>{
-  if(['select','order','limit','offset','on_conflict','or'].includes(column))return true;
+  if(column==='or'){
+   const cursor=value.match(/^\(created_at\.lt\.([^,]+),and\(created_at\.eq\.([^,]+),id\.lt\.([^)]+)\)\)$/);
+   if(!cursor)throw new Error('Unsupported OR filter in fixture');
+   return row.created_at<cursor[1]||(row.created_at===cursor[2]&&row.id<cursor[3]);
+  }
+  if(['select','order','limit','offset','on_conflict'].includes(column))return true;
   const dot=value.indexOf('.');const op=value.slice(0,dot),query=value.slice(dot+1),field=column.includes('->>')?row[column.split('->>')[0]]?.[column.split('->>')[1]]:row[column];
   if(op==='eq')return same(field,query);if(op==='neq')return !same(field,query);if(op==='is')return query==='null'?field==null:query==='true'?field===true:field===false;
   if(op==='in')return query.slice(1,-1).split(',').some(v=>same(field,v.replaceAll('"','')));
@@ -110,7 +115,7 @@ export function createSandbox({origin='http://127.0.0.1:3300'}={}) {
    }
    if(method==='DELETE'&&table==='doodoo_canais')for(const channel of rows){tables.doodoo_mensagens=tables.doodoo_mensagens.filter(m=>m.canal_id!==channel.id);tables.doodoo_chat_notas=tables.doodoo_chat_notas.filter(n=>n.canal_id!==channel.id);}
    if(method==='POST'&&state.lostAck===table){state.lostAck=null;return reply({message:'Response lost after commit (mock)'},502);}
-   const order=url.searchParams.get('order');if(order){const [field,dir]=order.split('.');rows.sort((a,b)=>String(a[field]??'').localeCompare(String(b[field]??''))*(dir==='desc'?-1:1));}
+   const order=url.searchParams.get('order');if(order){const fields=order.split(',').map(value=>value.split('.'));rows.sort((a,b)=>{for(const [field,dir]of fields){const result=String(a[field]??'').localeCompare(String(b[field]??''))*(dir==='desc'?-1:1);if(result)return result;}return 0;});}
    const offset=Number(url.searchParams.get('offset')||0),limit=Number(url.searchParams.get('limit')||rows.length);rows=rows.slice(offset,offset+limit);
    if(request.headers().accept?.includes('object+json'))return rows.length===1?reply(rows[0]):reply({code:'PGRST116',message:'Nenhum registro confirmado'},406);
    return reply(rows);
