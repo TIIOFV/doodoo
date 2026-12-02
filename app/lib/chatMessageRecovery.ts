@@ -46,7 +46,7 @@ export function startChatMessageRecovery(options: {
           .in('canal_id', ids).neq('sender_id', options.userId).gte('created_at', sevenDaysAgo.toISOString())
           .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(30);
         if (error) throw error;
-        for (const row of [...(data || [])].reverse() as MessageRow[]) {
+        for (const row of ((data || []) as MessageRow[]).toReversed()) {
           if (!active) return;
           if (!row.metadata?.lidoPor?.includes(options.userName)) await options.receive(row, Date.parse(row.created_at) >= startedAt);
         }

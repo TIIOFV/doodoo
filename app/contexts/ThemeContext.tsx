@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 import { createContext,useContext,useEffect,useSyncExternalStore } from 'react';
 
 
@@ -25,6 +25,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute('data-theme', theme);
+    const scheme = theme === 'dark' ? 'dark' : 'light';
+    let colorSchemeMeta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+    if (!colorSchemeMeta) {
+      colorSchemeMeta = document.createElement('meta');
+      colorSchemeMeta.name = 'color-scheme';
+      document.head.appendChild(colorSchemeMeta);
+    }
+    colorSchemeMeta.content = scheme;
     const syncChrome = () => {
       const color = getComputedStyle(root).getPropertyValue('--app-chrome').trim();
       if (color) document.querySelectorAll('meta[name="theme-color"]').forEach(meta => meta.setAttribute('content', color));

@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Bell, Check, Keyboard, Monitor, Play, Volume2 } from 'lucide-react';
+import { Bell, Check, Download, Keyboard, Monitor, Play, Smartphone, Volume2 } from 'lucide-react';
+import { usePwa } from '../../components/PwaProvider';
 import {
   getDesktopNotificationPermission,
   readDesktopNotificationEnabled,
@@ -35,7 +36,9 @@ export default function NotificationPreferences({ userId }: { userId: string }) 
   const [feedback, setFeedback] = useState('');
   const [desktopFeedback, setDesktopFeedback] = useState('');
   const [soundFeedback, setSoundFeedback] = useState('');
+  const [installFeedback, setInstallFeedback] = useState('');
   const [isRequestingPermission, setIsRequestingPermission] = useState(false);
+  const pwa = usePwa();
 
   const desktopStatus = desktopPermission === 'unsupported'
     ? { title: 'Indisponível neste navegador', tone: 'muted' }
@@ -310,6 +313,50 @@ export default function NotificationPreferences({ userId }: { userId: string }) 
       <p role="status" className="settings-preference-feedback">
         {feedback}
       </p>
+
+      {(pwa.installed || pwa.canInstall) && (
+        <>
+          <div className="settings-section-title">
+            <span>
+              <Smartphone size={20} />
+            </span>
+            <div>
+              <h3>Aplicativo Doo Doo (PWA)</h3>
+              <p>Use o portal em janela dedicada, com atalhos rápidos e ícone nativo.</p>
+            </div>
+          </div>
+          {pwa.installed ? (
+            <div className="settings-desktop-status" data-tone="active" role="status">
+              <strong>Aplicativo instalado neste dispositivo</strong>
+              <span>Você já está usando o Doo Doo no modo aplicativo dedicado.</span>
+            </div>
+          ) : (
+            <div className="settings-sound-controls">
+              <button
+                type="button"
+                aria-disabled={pwa.installing || undefined}
+                onClick={async () => {
+                  if (pwa.installing) return;
+                  const result = await pwa.install();
+                  setInstallFeedback(
+                    result === 'accepted'
+                      ? 'Instalação iniciada pelo navegador.'
+                      : result === 'dismissed'
+                        ? 'Instalação cancelada. Você pode instalar quando quiser.'
+                        : 'Use o menu do navegador para instalar o aplicativo.'
+                  );
+                }}
+              >
+                <Download size={16} aria-hidden="true" />
+                {pwa.installing ? 'Solicitando instalação…' : 'Instalar Doo Doo'}
+              </button>
+            </div>
+          )}
+          <p role="status" className="settings-preference-feedback">
+            {installFeedback}
+          </p>
+        </>
+      )}
     </section>
   );
 }

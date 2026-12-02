@@ -1,5 +1,6 @@
 'use client';
 import { BrandBadge, primaryActionStyle } from '../components/BrandMark';
+import { usePwa } from '../components/PwaProvider';
 import { EmptyState, LoadingState, panelStyle } from '../components/ui';
 import { gameLabel, type GameKind } from '../lib/chatGames';
 import type { UserStatusType } from '../lib/chatPresence';
@@ -37,6 +38,7 @@ import {
   CheckSquare,
   ChevronLeft,
   ChevronRight,
+  Download,
   ExternalLink,
   Gamepad2,
   LayoutGrid,
@@ -200,6 +202,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   const [mobileChatActive, setHideBottomNavOnMobile] = useState(false);
   const hideBottomNavOnMobile = mobileChatActive && pathname.startsWith('/dashboard/conversas');
+  const pwa = usePwa();
 
   const meusCanaisRef = useRef<string[]>([]);
   const channelMetaRef = useRef<Map<string, ChannelSummary>>(new Map());
@@ -1513,6 +1516,33 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 </div>
               )}
             </div>
+
+            {!pwa.installed && pwa.canInstall && (
+              <button
+                type="button"
+                aria-label="Instalar aplicativo Doo Doo"
+                aria-disabled={pwa.installing || undefined}
+                onClick={async () => {
+                  if (pwa.installing) return;
+                  const result = await pwa.install();
+                  if (result === 'accepted') {
+                    setFeedback({ title: 'Instalação iniciada', desc: 'O Doo Doo será aberto como aplicativo dedicado.' });
+                  }
+                }}
+                title={isCollapsed ? 'Instalar aplicativo' : undefined}
+                className={`w-full flex items-center justify-center gap-2 ${
+                  isCollapsed ? 'py-2.5 px-0' : 'py-2.5 px-3'
+                } rounded-xl border text-[11px] font-semibold uppercase tracking-wider transition-colors cursor-pointer hover:brightness-105`}
+                style={{
+                  backgroundColor: 'color-mix(in srgb, var(--tab-active) 10%, var(--bg-card))',
+                  borderColor: 'color-mix(in srgb, var(--tab-active) 32%, var(--border-input))',
+                  color: 'var(--tab-active)',
+                }}
+              >
+                <Download className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
+                {!isCollapsed && <span>{pwa.installing ? 'Instalando…' : 'Instalar app'}</span>}
+              </button>
+            )}
 
             <button
               type="button"

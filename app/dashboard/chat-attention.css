@@ -109,6 +109,8 @@ html[data-buzz-shake='true'] .app-shell {
   padding: 20px;
   background: rgb(15 23 42 / 0.64);
   backdrop-filter: blur(6px);
+  overflow: hidden;
+  overscroll-behavior: contain;
   animation: chat-buzz-fade 0.14s ease-out;
 }
 

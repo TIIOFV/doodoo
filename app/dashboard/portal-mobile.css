@@ -66,7 +66,7 @@
  .portal-mobile-profile > span { display:grid; place-items:center; font-size:10px; font-weight:750; background:color-mix(in srgb,var(--tab-active) 12%,var(--bg-card)); }
  .app-shell .portal-mobile-alerts { display:grid; place-items:center; width:44px; height:44px; padding:0; border:0 !important; border-radius:50%; color:var(--text-main); background:transparent !important; }
  .portal-mobile-alerts > span { top:1px; right:0; font-size:9px; min-width:16px; height:16px; }
- .app-shell .portal-content { background:var(--mobile-canvas); padding-inline:16px; padding-top:16px; }
+ .app-shell .portal-content { background:var(--mobile-canvas); padding-inline:16px; padding-top:16px; scroll-padding-bottom:calc(4.5rem + var(--app-safe-bottom)); }
  .app-shell .portal-content[data-immersive=true] { padding:0 !important; }
  .app-shell .portal-bottom-nav { display:flex; align-items:center; justify-content:space-around; gap:2px; margin:0; padding:5px max(8px,env(safe-area-inset-right)) max(7px,var(--app-safe-bottom)) max(8px,env(safe-area-inset-left)); background:color-mix(in srgb,var(--bg-card) 94%,transparent); border-top:1px solid color-mix(in srgb,var(--border-input) 65%,transparent); box-shadow:0 -3px 20px rgb(15 23 42 / .025); }
  .app-shell .mobile-tab { position:relative; display:flex; min-width:44px; min-height:53px; flex:1; align-items:center; justify-content:center; flex-direction:column; padding:3px 2px; gap:3px; border-radius:15px; color:var(--text-muted); background:transparent; cursor:pointer; transition:transform .14s ease,color .14s ease,background-color .14s ease; touch-action:manipulation; }

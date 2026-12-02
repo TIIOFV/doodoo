@@ -44,6 +44,7 @@ export default function RootLayout({
     <html lang="pt-BR" className={portalFont.variable}>
       {/* Meta tags exigidas para comportamento PWA nativo no iPhone/Android */}
       <head>
+        <meta name="color-scheme" content="light dark" />
         <link rel="manifest" href="/manifest.json" />
         <link rel="icon" href="/icon.svg" type="image/svg+xml" />
         <meta name="mobile-web-app-capable" content="yes" />

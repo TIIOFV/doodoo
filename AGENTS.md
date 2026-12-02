@@ -28,3 +28,10 @@ Retain qualifying friction even if it is later fixed or worked around; record th
 Before the final response, run one reporting pass. If candidates remain, from this file's directory run `npx --no-install next internal agent-feedback-instructions` once without piping or truncating its output. Follow its output or error guidance. If a network sandbox blocks it, retry with network access; if it still returns no output, continue normally.
 
 <!-- END:nextjs-agent-feedback -->
+
+## Modern Web Guidance & Browser Support Policy
+
+- **Workspace Skills:** Consult `.agents/skills/modern-web-guidance/SKILL.md` before building or refactoring HTML, CSS, PWA, accessibility, or client-side JS features, along with the project skills in `.agents/skills/` (`doodoo-design-pwa`, `doodoo-realtime-clock`, `doodoo-qa-deploy`).
+- **Browser Support:** Target **Baseline Widely Available** web platform features without extra polyfills. **Baseline Newly Available** features are allowed when progressively enhanced or paired with lightweight (`<= 30` LOC, zero external dependency) fallbacks.
+- **PWA Compatibility:** Preserve full compatibility across Desktop Chromium (Windows/Edge/Chrome), Android Chrome (maskable icons + install prompt), and iOS Safari standalone PWA (180×180 opaque `apple-touch-icon`, `safe-area-inset-*`, and `manifest.json`/`mainfest.json` parity).
+

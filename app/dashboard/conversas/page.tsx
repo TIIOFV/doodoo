@@ -1070,8 +1070,10 @@ function ChatWorkspace() {
     setTimeout(() => {
       if (inputFieldRef.current) {
         inputFieldRef.current.focus();
-        inputFieldRef.current.style.height = 'auto';
-        inputFieldRef.current.style.height = Math.min(inputFieldRef.current.scrollHeight, 120) + 'px';
+        if (typeof CSS === 'undefined' || !CSS.supports('field-sizing', 'content')) {
+          inputFieldRef.current.style.height = 'auto';
+          inputFieldRef.current.style.height = Math.min(inputFieldRef.current.scrollHeight, 120) + 'px';
+        }
       }
     }, 0);
   };
@@ -1177,8 +1179,10 @@ function ChatWorkspace() {
   const handleInputResize = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     typing.input(e.target.value);
     setInputText(e.target.value);
-    e.target.style.height = 'auto';
-    e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px';
+    if (typeof CSS === 'undefined' || !CSS.supports('field-sizing', 'content')) {
+      e.target.style.height = 'auto';
+      e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px';
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -2705,7 +2709,7 @@ function ChatWorkspace() {
                     rows={1}
                     placeholder={editingMessage ? 'Edite sua mensagem...' : 'Escreva a sua mensagem...'}
                     aria-label="Mensagem"
-                    className="chat-compose-input order-first w-full basis-full sm:order-none sm:w-auto sm:basis-auto min-w-0 flex-1 px-4 py-3 rounded-xl border text-[14px] font-medium outline-none focus:border-brand-panel transition-colors resize-none overflow-y-auto custom-scrollbar leading-snug"
+                    className="chat-compose-input field-autosize order-first w-full basis-full sm:order-none sm:w-auto sm:basis-auto min-w-0 flex-1 px-4 py-3 rounded-xl border text-[14px] font-medium outline-none focus:border-brand-panel transition-colors resize-none overflow-y-auto custom-scrollbar leading-snug"
                     style={{ minHeight: '46px', backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)', color: 'var(--text-main)' }}
                   />
 

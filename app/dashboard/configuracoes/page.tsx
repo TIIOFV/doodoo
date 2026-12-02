@@ -649,11 +649,8 @@ export default function ConfiguracoesPage() {
       }
       const { default: JSZip } = await import('jszip');
       const zip = new JSZip();
-      const grouped = allMsgs.reduce<Record<string, MessageRow[]>>((acc, row) => {
-        (acc[row.canal_id] ||= []).push(row);
-        return acc;
-      }, {});
-      Object.entries(grouped).forEach(([channelId, messages]) => {
+      const grouped = Object.groupBy(allMsgs, (row) => row.canal_id);
+      Object.entries(grouped).forEach(([channelId, messages = []]) => {
         const channel = adminChannels.find(c => c.id === channelId);
         const cleanName = (channel?.name || `Chat_${channelId.slice(0, 6)}`).replace(/[\/\\:?*"<>|]/g, '');
         const lines = [`AUDITORIA - ${channel?.name || channelId}`, '', ...messages.map(m =>
@@ -2197,6 +2194,7 @@ export default function ConfiguracoesPage() {
               <input
                 id="field-10"
                 type="password"
+                autoComplete="new-password"
                 required
                 disabled={Boolean(pendingRegistration)}
                 value={newUserPassword}

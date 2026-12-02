@@ -33,6 +33,14 @@ interface TaskItem {
 
 interface TaskCategory { id: string; nome: string; cor: string; }
 
+const TASK_STATUS_FILTERS = [
+  { value: 'todos', label: 'Todos os status' },
+  { value: 'pendente', label: 'Aguardando' },
+  { value: 'andamento', label: 'Em andamento' },
+  { value: 'bloqueado', label: 'Bloqueadas' },
+] as const;
+type TaskStatusFilter = typeof TASK_STATUS_FILTERS[number]['value'];
+
 const getInitials = (name: string) => {
   if (!name) return '..';
   const parts = name.trim().split(' ').filter(Boolean);
@@ -83,6 +91,7 @@ export default function TarefasPage() {
   const [viewMode, setViewMode] = useState<'minha' | 'delegadas'>('minha');
   const [delegatedFilterPerson, setDelegatedFilterPerson] = useState<string>('todos');
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<TaskStatusFilter>('todos');
   const [selectedTaskId, setTaskSelection] = useState<string | null>(null);
 
   const [detailTab, setDetailTab] = useState<'overview' | 'updates'>('overview');
@@ -267,7 +276,7 @@ export default function TarefasPage() {
     });
   }, [tasks, currentUser, viewMode, delegatedFilterPerson, searchQuery]);
 
-  const filteredTasks = useMemo(() => {
+  const smartListTasks = useMemo(() => {
     return visibleTasks.filter(t => {
       if (smartList === 'concluidas') return t.status === 'concluida';
       if (t.status === 'concluida') return false;
@@ -277,6 +286,10 @@ export default function TarefasPage() {
       return true;
     });
   }, [visibleTasks, smartList]);
+
+  const filteredTasks = useMemo(() => smartListTasks.filter(task =>
+    smartList === 'concluidas' || statusFilter === 'todos' || task.status === statusFilter
+  ), [smartListTasks, smartList, statusFilter]);
 
   const selectedTask = useMemo(() => tasks.find(t => t.id === selectedTaskId) || null, [tasks, selectedTaskId]);
   const isManagerView = ['administrador', 'gestor', 'coordenador'].includes(currentUser?.cargo || '');
@@ -484,11 +497,13 @@ export default function TarefasPage() {
   };
   const handleDeleteStep = async (id: string, stepId: number) => { await mutateTask(id, live => ({ etapas: (live.etapas || []).filter(step => step.id !== stepId) })); };
 
-  // 🚀 LÓGICA DE TEXTAREA AUTO-EXPANSÍVEL PARA O CHAT DA TAREFA
+  // 🚀 LÓGICA DE TEXTAREA AUTO-EXPANSÍVEL (usa CSS field-sizing: content nativo, com fallback JS)
   const handleInputResize = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setChatInput(e.target.value);
-    e.target.style.height = 'auto';
-    e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px';
+    if (typeof CSS === 'undefined' || !CSS.supports('field-sizing', 'content')) {
+      e.target.style.height = 'auto';
+      e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px';
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -702,6 +717,19 @@ export default function TarefasPage() {
             </button>
           </div>
 
+          {smartList !== 'concluidas' && (
+            <div role="group" aria-label="Filtrar tarefas por status" className="px-4 md:px-6 py-3 border-b flex flex-wrap gap-2 flex-shrink-0" style={{ borderColor: 'var(--border-input)' }}>
+              {TASK_STATUS_FILTERS.map(filter => (
+                <button key={filter.value} type="button" aria-pressed={statusFilter === filter.value}
+                  onClick={() => setStatusFilter(filter.value)}
+                  className={`min-h-10 px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tab-active)] ${statusFilter === filter.value ? 'bg-brand-panel text-white border-transparent' : 'border-[var(--border-input)] hover:bg-[var(--bg-input)]'}`}>
+                  {filter.label}
+                  <span aria-hidden="true" className="ml-2 opacity-75">{filter.value === 'todos' ? smartListTasks.length : smartListTasks.filter(task => task.status === filter.value).length}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
           <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-3 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:'none'] [scrollbar-width:'none']">
             {filteredTasks.map(task => {
               const isSelected = selectedTask?.id === task.id;
@@ -716,6 +744,8 @@ export default function TarefasPage() {
                     <button aria-label={isDone ? 'Reabrir tarefa' : 'Concluir tarefa'} type="button" onClick={(e) => changeTaskStatus(task.id, isDone ? 'pendente' : 'concluida', e)} className={`mt-1 w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-colors ${isDone ? 'bg-emerald-500 border-emerald-500 text-white shadow-sm' : 'border-gray-400 hover:border-brand-panel bg-white/50'}`}>{isDone && <CheckCircle2 className="w-4 h-4" />}</button>
                     <div className="overflow-hidden flex-1">
                       <div className="flex flex-wrap items-center gap-2 mb-2">
+                        {task.status === 'pendente' && <span className="px-2 py-0.5 rounded-lg border border-[var(--border-input)] text-[var(--text-muted)] text-xs font-semibold">Aguardando</span>}
+                        {task.status === 'andamento' && <span className="px-2 py-0.5 rounded-lg bg-emerald-500/10 text-[var(--success)] text-xs font-semibold border border-emerald-500/20">Em andamento</span>}
                         {task.priority === 'Urgente' && !isDone && <span className="px-2 py-0.5 rounded-lg bg-red-500/10 text-[var(--error-text)] text-xs md:text-xs font-semibold uppercase flex items-center flex-shrink-0 shadow-sm"><Flame className="w-3 h-3 mr-1" /> Urgente</span>}
                         {isBlocked && !isDone && <span className="px-2 py-0.5 rounded-lg bg-amber-500/10 text-[var(--warning)] text-xs md:text-xs font-semibold uppercase flex items-center flex-shrink-0 shadow-sm"><AlertTriangle className="w-3 h-3 mr-1" /> Bloqueada</span>}
                         {overdue && <span className="px-2 py-0.5 rounded-lg bg-red-500 text-white text-xs md:text-xs font-semibold uppercase flex-shrink-0 shadow-sm">Atrasada</span>}
@@ -733,14 +763,17 @@ export default function TarefasPage() {
                     </div>
                   </div>
                   <div className="flex items-center space-x-2 flex-shrink-0">
-                    {task.status === 'andamento' && <span className="hidden sm:inline text-xs font-semibold px-2 py-1 rounded-lg bg-emerald-500/10 text-[var(--success)] border border-emerald-500/20">Em andamento</span>}
                     <button aria-label="Marcar como importante" type="button" onClick={(e) => toggleTaskFlag(task.id, 'important', e)} className="p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer transition-colors"><Star className={`w-5 h-5 ${task.important ? 'fill-amber-400 text-amber-400 drop-shadow-sm' : 'opacity-30'}`} /></button>
                   </div>
                 </div>
               );
             })}
             {filteredTasks.length === 0 && (
-              <div className="h-full min-h-[300px] flex flex-col items-center justify-center text-center opacity-70 space-y-4"><CheckCircle2 className="w-12 h-12 stroke-1" /><p className="text-sm font-medium">Tudo limpo nesta lista.</p></div>
+              <div className="h-full min-h-[300px] flex flex-col items-center justify-center text-center opacity-70 space-y-4">
+                <CheckCircle2 className="w-12 h-12 stroke-1" />
+                <p className="text-sm font-medium">{smartList !== 'concluidas' && statusFilter !== 'todos' ? 'Nenhuma tarefa com esse status nesta lista.' : 'Tudo limpo nesta lista.'}</p>
+                {smartList !== 'concluidas' && statusFilter !== 'todos' && <Button variant="secondary" onClick={() => setStatusFilter('todos')}>Mostrar todos os status</Button>}
+              </div>
             )}
           </div>
         </div>
@@ -851,7 +884,7 @@ export default function TarefasPage() {
                   </div>
                   <form className="task-compose" onSubmit={e => { e.preventDefault(); void handleSendChat(selectedTask.id); }}>
                     <label htmlFor="task-update-input" className="text-sm font-semibold">Adicionar atualização</label>
-                    <textarea id="task-update-input" ref={inputFieldRef} aria-label="Nova atualização" value={chatInput} onChange={handleInputResize} onKeyDown={handleKeyDown} rows={3} placeholder={isDifficultyAlert ? 'Descreva o que impede você de avançar…' : 'O que avançou? Compartilhe com os participantes…'} className="task-field mt-3"/>
+                    <textarea id="task-update-input" ref={inputFieldRef} aria-label="Nova atualização" value={chatInput} onChange={handleInputResize} onKeyDown={handleKeyDown} rows={3} placeholder={isDifficultyAlert ? 'Descreva o que impede você de avançar…' : 'O que avançou? Compartilhe com os participantes…'} className="task-field field-autosize mt-3"/>
                     <div className="flex flex-wrap items-center justify-between gap-3 mt-3"><label className="flex items-center gap-2 text-sm text-[var(--warning)]"><input type="checkbox" checked={isDifficultyAlert} onChange={e => setIsDifficultyAlert(e.target.checked)} className="accent-brand-panel"/>Sinalizar dificuldade</label><Button type="submit" disabled={recordActions.pending > 0 || !chatInput.trim()}><Send size={16}/>{recordActions.pending > 0 ? 'Salvando…' : 'Publicar atualização'}</Button></div>
                     <p className="task-muted text-xs mt-3">Enter para publicar · Shift + Enter para uma nova linha.</p>
                   </form>
@@ -936,7 +969,7 @@ export default function TarefasPage() {
                   </div>
                 )}
                 <div className="p-4 border rounded-2xl space-y-3" style={solidInputStyle}>
-                  <input type="text" value={newStepText} onChange={(e) => setNewStepText(e.target.value)} placeholder="Título da etapa..." className="w-full px-4 py-3 rounded-xl border text-sm font-medium outline-none focus:border-brand-panel transition-colors" style={solidCardStyle} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddTempStep(); } }} />
+                  <input type="text" value={newStepText} onChange={(e) => setNewStepText(e.target.value)} placeholder="Título da etapa..." className="w-full px-4 py-3 rounded-xl border text-sm font-medium outline-none focus:border-brand-panel transition-colors" style={solidCardStyle} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); handleAddTempStep(); } }} />
                   <textarea rows={1} value={newStepNote} onChange={(e) => setNewStepNote(e.target.value)} placeholder="Descrição (opcional)..." className="w-full px-4 py-3 rounded-xl border text-[12px] font-medium outline-none resize-none focus:border-brand-panel transition-colors" style={solidCardStyle} />
                   <button type="button" onClick={handleAddTempStep} className="w-full py-3 rounded-xl bg-brand-panel text-white text-sm font-semibold cursor-pointer shadow-sm hover:opacity-90 active:scale-95 transition-transform">+ Adicionar ao Checklist</button>
                 </div>
