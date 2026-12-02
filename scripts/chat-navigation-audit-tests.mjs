@@ -7,7 +7,7 @@ import { createSandbox } from './phase-3-sandbox.mjs';
 
 const { chromium } = await import(pathToFileURL(path.join(playwrightPath, 'index.mjs')).href);
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
-const output = 'docs/chat-navigation-audit';
+const output = process.env.DOO_TEST_OUTPUT_DIR || 'docs/chat-navigation-audit';
 fs.mkdirSync(output, { recursive: true });
 const results = [];
 async function poll(fn, message) {
@@ -93,10 +93,36 @@ await test('editing preserves a separate unsent draft and concurrent message met
   assert.equal(await composer(p).inputValue(),'Meu rascunho anterior');
 });
 
+await test('preference updates keep subscriptions and directory stable while new messages use current privacy settings',async(s,open)=>{
+  const p=await open();await go(p);await openRoom(p);await p.waitForTimeout(300);
+  const topics=()=>[...s.sockets].flatMap(client=>[...client.topics.keys()]).filter(topic=>/chat_sync_|doodoo_global_network_/.test(topic)).sort();
+  const before=topics(),directory=s.requests.filter(r=>r.table==='doodoo_canais'&&r.method==='GET').length;
+  s.a.read_receipts=false;s.broadcast('doodoo_perfis','UPDATE',s.a,{});await p.waitForTimeout(200);
+  const incoming=row(s,'latest-privacy','Mensagem com preferência atualizada');incoming.metadata={lidoPor:[]};s.tables.doodoo_mensagens.push(incoming);s.broadcast('doodoo_mensagens','INSERT',incoming,{});
+  await p.locator('#chat-message-latest-privacy').waitFor();await p.waitForTimeout(300);
+  assert(!incoming.metadata.lidoPor.includes(s.a.nome));assert.deepEqual(topics(),before);
+  assert.equal(s.requests.filter(r=>r.table==='doodoo_canais'&&r.method==='GET').length,directory);
+});
+
+await test('a privacy change while history is in flight prevents late read-receipt writes',async(s,open)=>{
+  const incoming=row(s,'privacy-in-flight','Histórico com privacidade atualizada');incoming.metadata={lidoPor:[]};s.tables.doodoo_mensagens.push(incoming);
+  const p=await open();let release,waiting=false;const gate=new Promise(resolve=>{release=resolve;});
+  await p.route('**/rest/v1/doodoo_mensagens*',async route=>{
+    if(new URL(route.request().url()).searchParams.get('canal_id')==='eq.channel-ui'){waiting=true;await gate;}
+    return route.fallback();
+  });
+  try {
+    await go(p);await openRoom(p);await poll(()=>waiting,'history request missing');
+    s.a.read_receipts=false;s.broadcast('doodoo_perfis','UPDATE',s.a,{});await p.waitForTimeout(200);release();
+    await p.locator('#chat-message-privacy-in-flight').waitFor();await p.waitForTimeout(200);
+    assert(!incoming.metadata.lidoPor.includes(s.a.nome));
+  } finally {release();}
+});
+
 await test('directory failure offers retry without initializing a false empty general room',async(s,open)=>{
   const p=await open();let fail=true;
   await p.route('**/rest/v1/doodoo_canais*',async route=>{
-    if(fail&&new URL(route.request().url()).searchParams.get('order')==='created_at.desc') { return route.fulfill({status:403,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:'{"message":"Unavailable"}'}); }
+    if(fail&&new URL(route.request().url()).searchParams.get('order')?.startsWith('created_at.desc')) { return route.fulfill({status:403,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:'{"message":"Unavailable"}'}); }
     return route.fallback();
   });
   await go(p);await p.getByText('Não foi possível carregar o chat',{exact:true}).waitFor();

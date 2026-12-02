@@ -1,0 +1,18 @@
+{
+  "date": "2026-12-02",
+  "base": "c5e1d18373495fac54421656cc9d11df4d3c873a",
+  "sourceHashesMatchValidatedCandidate": true,
+  "simulatedTestsPassed": 51,
+  "lint": {
+    "exitCode": 0,
+    "errors": 0,
+    "warnings": 17,
+    "artifact": "lint.json"
+  },
+  "typecheckExitCode": 0,
+  "productionBuildExitCode": 0,
+  "isolatedBuildsPassed": true,
+  "productionDatabaseTests": false,
+  "productionSqlExecuted": false,
+  "status": "PASS"
+}

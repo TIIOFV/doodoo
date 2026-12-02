@@ -1,0 +1,6 @@
+PASS simultaneous layout/page reads share one request and callers cannot mutate cached rows
+PASS user/client scopes, permission invalidation and expiry require new authorized reads
+PASS invalidation during an outstanding read retries instead of caching a stale membership
+PASS logout discards outstanding responses and failed reads never become successful cache entries
+PASS 1230 equal-timestamp messages paginate completely and unread projection excludes own messages
+PASS message changes invalidate summaries without evicting shared channels

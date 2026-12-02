@@ -1,0 +1,29 @@
+{
+  "results": [
+    {
+      "name": "simultaneous layout/page reads share one request and callers cannot mutate cached rows",
+      "status": "PASS LOCAL MOCK"
+    },
+    {
+      "name": "user/client scopes, permission invalidation and expiry require new authorized reads",
+      "status": "PASS LOCAL MOCK"
+    },
+    {
+      "name": "invalidation during an outstanding read retries instead of caching a stale membership",
+      "status": "PASS LOCAL MOCK"
+    },
+    {
+      "name": "logout discards outstanding responses and failed reads never become successful cache entries",
+      "status": "PASS LOCAL MOCK"
+    },
+    {
+      "name": "1230 equal-timestamp messages paginate completely and unread projection excludes own messages",
+      "status": "PASS LOCAL MOCK"
+    },
+    {
+      "name": "message changes invalidate summaries without evicting shared channels",
+      "status": "PASS LOCAL MOCK"
+    }
+  ],
+  "productionAccess": false
+}

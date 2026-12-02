@@ -1,0 +1,163 @@
+{
+  "phase": "after",
+  "integration": "LOCAL BROWSER MOCK",
+  "optionsMeasured": false,
+  "scenarios": [
+    {
+      "scenario": "one-tab-five-minutes",
+      "tabs": 1,
+      "startup": {
+        "GET /rest/v1/doodoo_perfis": 1,
+        "GET /rest/v1/doodoo_permissoes": 1,
+        "GET /rest/v1/doodoo_tarefas": 3,
+        "GET /rest/v1/doodoo_notas": 2,
+        "GET /rest/v1/doodoo_agenda": 3,
+        "GET /rest/v1/doodoo_canais": 1,
+        "PATCH /rest/v1/doodoo_perfis": 1,
+        "GET /rest/v1/doodoo_mensagens": 3
+      },
+      "scenarioCalls": {
+        "PATCH /rest/v1/doodoo_perfis": 5,
+        "GET /rest/v1/doodoo_mensagens": 6,
+        "GET /rest/v1/doodoo_canais": 1
+      },
+      "total": {
+        "GET /rest/v1/doodoo_perfis": 1,
+        "GET /rest/v1/doodoo_permissoes": 1,
+        "GET /rest/v1/doodoo_tarefas": 3,
+        "GET /rest/v1/doodoo_notas": 2,
+        "GET /rest/v1/doodoo_agenda": 3,
+        "GET /rest/v1/doodoo_canais": 2,
+        "PATCH /rest/v1/doodoo_perfis": 6,
+        "GET /rest/v1/doodoo_mensagens": 9
+      },
+      "errors": []
+    },
+    {
+      "scenario": "three-tabs-five-minutes",
+      "tabs": 3,
+      "startup": {
+        "GET /rest/v1/doodoo_perfis": 3,
+        "GET /rest/v1/doodoo_permissoes": 3,
+        "GET /rest/v1/doodoo_tarefas": 9,
+        "GET /rest/v1/doodoo_notas": 6,
+        "GET /rest/v1/doodoo_agenda": 9,
+        "GET /rest/v1/doodoo_canais": 3,
+        "GET /rest/v1/doodoo_mensagens": 9,
+        "PATCH /rest/v1/doodoo_perfis": 1
+      },
+      "scenarioCalls": {
+        "PATCH /rest/v1/doodoo_perfis": 5,
+        "GET /rest/v1/doodoo_mensagens": 18,
+        "GET /rest/v1/doodoo_canais": 3
+      },
+      "total": {
+        "GET /rest/v1/doodoo_perfis": 3,
+        "GET /rest/v1/doodoo_permissoes": 3,
+        "GET /rest/v1/doodoo_tarefas": 9,
+        "GET /rest/v1/doodoo_notas": 6,
+        "GET /rest/v1/doodoo_agenda": 9,
+        "GET /rest/v1/doodoo_canais": 6,
+        "GET /rest/v1/doodoo_mensagens": 27,
+        "PATCH /rest/v1/doodoo_perfis": 6
+      },
+      "errors": []
+    },
+    {
+      "scenario": "navigation",
+      "tabs": 1,
+      "startup": {
+        "GET /rest/v1/doodoo_perfis": 1,
+        "GET /rest/v1/doodoo_permissoes": 1,
+        "GET /rest/v1/doodoo_tarefas": 3,
+        "GET /rest/v1/doodoo_notas": 2,
+        "GET /rest/v1/doodoo_agenda": 3,
+        "GET /rest/v1/doodoo_canais": 1,
+        "GET /rest/v1/doodoo_mensagens": 3,
+        "PATCH /rest/v1/doodoo_perfis": 1
+      },
+      "scenarioCalls": {
+        "GET /rest/v1/doodoo_perfis": 6,
+        "GET /rest/v1/doodoo_mensagens": 4,
+        "GET /rest/v1/doodoo_chat_notas": 3,
+        "GET /rest/v1/doodoo_tarefas": 6,
+        "GET /rest/v1/doodoo_notas": 6,
+        "GET /rest/v1/doodoo_agenda": 6
+      },
+      "total": {
+        "GET /rest/v1/doodoo_perfis": 7,
+        "GET /rest/v1/doodoo_permissoes": 1,
+        "GET /rest/v1/doodoo_tarefas": 9,
+        "GET /rest/v1/doodoo_notas": 8,
+        "GET /rest/v1/doodoo_agenda": 9,
+        "GET /rest/v1/doodoo_canais": 1,
+        "GET /rest/v1/doodoo_mensagens": 7,
+        "PATCH /rest/v1/doodoo_perfis": 1,
+        "GET /rest/v1/doodoo_chat_notas": 3
+      },
+      "errors": []
+    },
+    {
+      "scenario": "focus",
+      "tabs": 1,
+      "startup": {
+        "GET /rest/v1/doodoo_perfis": 1,
+        "GET /rest/v1/doodoo_permissoes": 1,
+        "GET /rest/v1/doodoo_tarefas": 3,
+        "GET /rest/v1/doodoo_notas": 2,
+        "GET /rest/v1/doodoo_agenda": 3,
+        "GET /rest/v1/doodoo_canais": 1,
+        "GET /rest/v1/doodoo_mensagens": 3,
+        "PATCH /rest/v1/doodoo_perfis": 1
+      },
+      "scenarioCalls": {
+        "GET /rest/v1/doodoo_tarefas": 3,
+        "GET /rest/v1/doodoo_agenda": 3,
+        "GET /rest/v1/doodoo_mensagens": 3
+      },
+      "total": {
+        "GET /rest/v1/doodoo_perfis": 1,
+        "GET /rest/v1/doodoo_permissoes": 1,
+        "GET /rest/v1/doodoo_tarefas": 6,
+        "GET /rest/v1/doodoo_notas": 2,
+        "GET /rest/v1/doodoo_agenda": 6,
+        "GET /rest/v1/doodoo_canais": 1,
+        "GET /rest/v1/doodoo_mensagens": 6,
+        "PATCH /rest/v1/doodoo_perfis": 1
+      },
+      "errors": []
+    },
+    {
+      "scenario": "network-return",
+      "tabs": 1,
+      "startup": {
+        "GET /rest/v1/doodoo_perfis": 1,
+        "GET /rest/v1/doodoo_permissoes": 1,
+        "GET /rest/v1/doodoo_tarefas": 3,
+        "GET /rest/v1/doodoo_notas": 2,
+        "GET /rest/v1/doodoo_agenda": 3,
+        "GET /rest/v1/doodoo_canais": 1,
+        "PATCH /rest/v1/doodoo_perfis": 1,
+        "GET /rest/v1/doodoo_mensagens": 3
+      },
+      "scenarioCalls": {
+        "GET /rest/v1/doodoo_tarefas": 6,
+        "GET /rest/v1/doodoo_agenda": 6,
+        "GET /rest/v1/doodoo_notas": 3,
+        "GET /rest/v1/doodoo_mensagens": 3,
+        "PATCH /rest/v1/doodoo_perfis": 1
+      },
+      "total": {
+        "GET /rest/v1/doodoo_perfis": 1,
+        "GET /rest/v1/doodoo_permissoes": 1,
+        "GET /rest/v1/doodoo_tarefas": 9,
+        "GET /rest/v1/doodoo_notas": 5,
+        "GET /rest/v1/doodoo_agenda": 9,
+        "GET /rest/v1/doodoo_canais": 1,
+        "PATCH /rest/v1/doodoo_perfis": 2,
+        "GET /rest/v1/doodoo_mensagens": 6
+      },
+      "errors": []
+    }
+  ]
+}

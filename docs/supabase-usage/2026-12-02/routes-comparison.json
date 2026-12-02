@@ -1,0 +1,284 @@
+{
+  "integration": "LOCAL BROWSER MOCK",
+  "includesStartup": true,
+  "measuresBytes": false,
+  "measuresOptions": false,
+  "scenarios": [
+    {
+      "scenario": "one-tab-five-minutes",
+      "tabs": 1,
+      "routes": [
+        {
+          "route": "GET /rest/v1/doodoo_perfis",
+          "before": 1,
+          "after": 1,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_permissoes",
+          "before": 1,
+          "after": 1,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_tarefas",
+          "before": 3,
+          "after": 3,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_notas",
+          "before": 2,
+          "after": 2,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_agenda",
+          "before": 3,
+          "after": 3,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_canais",
+          "before": 2,
+          "after": 2,
+          "delta": 0
+        },
+        {
+          "route": "PATCH /rest/v1/doodoo_perfis",
+          "before": 6,
+          "after": 6,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_mensagens",
+          "before": 9,
+          "after": 9,
+          "delta": 0
+        }
+      ]
+    },
+    {
+      "scenario": "three-tabs-five-minutes",
+      "tabs": 3,
+      "routes": [
+        {
+          "route": "GET /rest/v1/doodoo_perfis",
+          "before": 3,
+          "after": 3,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_permissoes",
+          "before": 3,
+          "after": 3,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_tarefas",
+          "before": 9,
+          "after": 9,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_notas",
+          "before": 6,
+          "after": 6,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_agenda",
+          "before": 9,
+          "after": 9,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_canais",
+          "before": 6,
+          "after": 6,
+          "delta": 0
+        },
+        {
+          "route": "PATCH /rest/v1/doodoo_perfis",
+          "before": 18,
+          "after": 6,
+          "delta": -12
+        },
+        {
+          "route": "GET /rest/v1/doodoo_mensagens",
+          "before": 27,
+          "after": 27,
+          "delta": 0
+        }
+      ]
+    },
+    {
+      "scenario": "navigation",
+      "tabs": 1,
+      "routes": [
+        {
+          "route": "GET /rest/v1/doodoo_perfis",
+          "before": 7,
+          "after": 7,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_permissoes",
+          "before": 1,
+          "after": 1,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_tarefas",
+          "before": 9,
+          "after": 9,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_notas",
+          "before": 8,
+          "after": 8,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_agenda",
+          "before": 9,
+          "after": 9,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_canais",
+          "before": 7,
+          "after": 1,
+          "delta": -6
+        },
+        {
+          "route": "PATCH /rest/v1/doodoo_perfis",
+          "before": 1,
+          "after": 1,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_mensagens",
+          "before": 12,
+          "after": 7,
+          "delta": -5
+        },
+        {
+          "route": "GET /rest/v1/doodoo_chat_notas",
+          "before": 3,
+          "after": 3,
+          "delta": 0
+        }
+      ]
+    },
+    {
+      "scenario": "focus",
+      "tabs": 1,
+      "routes": [
+        {
+          "route": "GET /rest/v1/doodoo_perfis",
+          "before": 1,
+          "after": 1,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_permissoes",
+          "before": 1,
+          "after": 1,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_tarefas",
+          "before": 6,
+          "after": 6,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_notas",
+          "before": 2,
+          "after": 2,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_agenda",
+          "before": 6,
+          "after": 6,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_canais",
+          "before": 1,
+          "after": 1,
+          "delta": 0
+        },
+        {
+          "route": "PATCH /rest/v1/doodoo_perfis",
+          "before": 1,
+          "after": 1,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_mensagens",
+          "before": 6,
+          "after": 6,
+          "delta": 0
+        }
+      ]
+    },
+    {
+      "scenario": "network-return",
+      "tabs": 1,
+      "routes": [
+        {
+          "route": "GET /rest/v1/doodoo_perfis",
+          "before": 1,
+          "after": 1,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_permissoes",
+          "before": 1,
+          "after": 1,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_tarefas",
+          "before": 10,
+          "after": 9,
+          "delta": -1
+        },
+        {
+          "route": "GET /rest/v1/doodoo_notas",
+          "before": 5,
+          "after": 5,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_agenda",
+          "before": 9,
+          "after": 9,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_canais",
+          "before": 1,
+          "after": 1,
+          "delta": 0
+        },
+        {
+          "route": "PATCH /rest/v1/doodoo_perfis",
+          "before": 2,
+          "after": 2,
+          "delta": 0
+        },
+        {
+          "route": "GET /rest/v1/doodoo_mensagens",
+          "before": 6,
+          "after": 6,
+          "delta": 0
+        }
+      ]
+    }
+  ]
+}

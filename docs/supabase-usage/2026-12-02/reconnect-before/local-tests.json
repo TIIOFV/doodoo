@@ -1,0 +1,20 @@
+{
+  "results": [
+    {
+      "name": "a reconnect during an outstanding scan schedules one trailing recovery for later messages",
+      "status": "PASS LOCAL MOCK"
+    }
+  ],
+  "productionAccess": false,
+  "baseline": true,
+  "reconnectMeasurement": {
+    "atTwoSeconds": {
+      "getMessages": 3,
+      "received": 0
+    },
+    "atSixtySeconds": {
+      "getMessages": 4,
+      "received": 1
+    }
+  }
+}

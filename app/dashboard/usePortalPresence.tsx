@@ -33,7 +33,7 @@ export const PortalPresenceContext = createContext<PresenceValue>({
   retry: () => {},
 });
 
-/** One writer per mounted portal; moving between pages never resets a manual status. */
+/** One writer per user/browser; tab leases preserve activity and manual choices. */
 export function usePortalPresence(profile: Profile | null, enabled: boolean): PresenceValue {
   const [status, setStatus] = useState<UserStatusType>('offline');
   const [preference, setPreference] = useState<UserStatusType>('online');
@@ -70,15 +70,22 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
     let lastActivity = Date.now();
 
     const key = 'doodoo:presence:' + userId;
+    const confirmedKey = key + ':confirmed';
+    const requestKey = key + ':request';
+    const errorKey = key + ':error';
     const prefix = key + ':tab:';
     const tabKey = prefix + crypto.randomUUID();
+    let coordinated = !!navigator.locks;
+    let ownsWriter = false;
+    let writerAbort: AbortController | null = null;
+    let releaseWriter: (() => void) | null = null;
 
     let manual: UserStatusType = initialStatus.current && validPresence(initialStatus.current) ? initialStatus.current : 'online';
     try {
       const saved = localStorage.getItem(key);
       if (validPresence(saved)) manual = saved;
     } catch {
-      /* Ignore storage restrictions. */
+      coordinated = false;
     }
     setPreference(manual);
 
@@ -124,55 +131,121 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
           })
         );
       } catch {
-        /* Ignore storage write failures. */
+        coordinated = false;
+        writerAbort?.abort(); writerAbort = null;
+        releaseWriter?.(); releaseWriter = null;
+        ownsWriter = false;
       }
     };
 
     const publish = async (force = false) => {
       if (!active || departing) return;
-      const next = effective();
-      setStatus(next);
+      setStatus(effective());
+      if (coordinated && !ownsWriter) {
+        // A storage acknowledgement can arrive after another renderer acquires
+        // a short lock. Hold writer ownership instead of relying on that ordering.
+        try {
+          const confirmed = JSON.parse(localStorage.getItem(confirmedKey) || 'null');
+          setSync(confirmed?.status === effective() && Date.now() - confirmed.at < PRESENCE_HEARTBEAT_MS ? 'saved' : 'saving');
+          if (force) localStorage.setItem(requestKey, crypto.randomUUID());
+        } catch { /* Storage restrictions use the independent fallback. */ }
+        return;
+      }
       if (writing) {
         pending = true;
         return;
       }
-      // Once explicitly offline, don't keep bumping last_seen (keeps "Visto por último" honest).
-      if (next === 'offline' && lastStatus === 'offline' && !force) return;
-      if (!force && next === lastStatus && Date.now() - lastWrite < PRESENCE_HEARTBEAT_MS) return;
-
       writing = true;
       writeAbort = new AbortController();
-      setSync('saving');
+      const signal = writeAbort.signal;
+      let failed = false;
+      let attemptedStatus = effective();
       try {
-        await ensureServerClockSynced();
-        if (!active || departing) return;
-        const patch: { status_presenca: UserStatusType; last_seen?: string } =
-          next === 'offline' && lastStatus === 'offline'
-            ? { status_presenca: 'offline' }
-            : { status_presenca: next, last_seen: serverNowIso() };
-
-        const { data, error } = await supabase
-          .from('doodoo_perfis')
-          .update(patch)
-          .eq('user_id', userId)
-          .select('user_id')
-          .abortSignal(writeAbort.signal)
-          .maybeSingle();
-        if (error || !data) throw error || new Error('Presence update not confirmed');
-        if (active) {
-          lastWrite = Date.now();
-          lastStatus = next;
-          setSync('saved');
-        }
+        const write = async () => {
+          if (!active || departing || signal.aborted) return;
+          // Re-read inside the lock: a queued heartbeat cannot overwrite a newer
+          // manual choice from another tab while its storage event is in flight.
+          try {
+            const saved = localStorage.getItem(key);
+            if (validPresence(saved)) { manual = saved; setPreference(manual); }
+            const confirmed = JSON.parse(localStorage.getItem(confirmedKey) || 'null');
+            if (validPresence(confirmed?.status) && Number.isFinite(confirmed?.at) && confirmed.at <= Date.now() + 2000) {
+              lastStatus = confirmed.status; lastWrite = confirmed.at;
+            }
+          } catch { /* In-memory acknowledgement remains usable without storage. */ }
+          const next = effective();
+          attemptedStatus = next;
+          setStatus(next);
+          if (next === lastStatus && ((!force && next === 'offline') || Date.now() - lastWrite < PRESENCE_HEARTBEAT_MS)) {
+            setSync('saved');
+            return;
+          }
+          if (!navigator.onLine) throw new Error('Presence offline');
+          setSync('saving');
+          await ensureServerClockSynced();
+          if (!active || departing || signal.aborted) return;
+          const patch: { status_presenca: UserStatusType; last_seen?: string } =
+            next === 'offline' && lastStatus === 'offline'
+              ? { status_presenca: 'offline' }
+              : { status_presenca: next, last_seen: serverNowIso() };
+          const { data, error } = await supabase.from('doodoo_perfis').update(patch)
+            .eq('user_id', userId).select('user_id').abortSignal(signal).maybeSingle();
+          if (error || !data) throw error || new Error('Presence update not confirmed');
+          if (active && !departing && !signal.aborted) {
+            lastWrite = Date.now(); lastStatus = next;
+            try { localStorage.setItem(confirmedKey, JSON.stringify({ status: next, at: lastWrite })); } catch { /* Optional coordination. */ }
+            setSync('saved');
+          }
+        };
+        // Web Locks are per origin and release automatically on tab termination.
+        // Without them, shared acknowledgements still coalesce sequential writes;
+        // simultaneous writes are best effort, preserving presence availability.
+        if (coordinated) await navigator.locks.request(key + ':write', { signal }, write);
+        else await write();
       } catch {
-        if (active && !departing) setSync('error');
+        failed = true;
+        if (active && !departing && !signal.aborted) {
+          setSync('error');
+          try { localStorage.setItem(errorKey, JSON.stringify({ status: effective(), at: Date.now(), id: crypto.randomUUID() })); } catch { /* Optional coordination. */ }
+        }
       } finally {
         writing = false;
         if (pending && active && !departing) {
           pending = false;
-          void publish();
+          if (!failed || effective() !== attemptedStatus) void publish();
         }
       }
+    };
+
+    const acquireWriter = () => {
+      if (!coordinated || writerAbort || !active || departing) return;
+      const abort = new AbortController();
+      writerAbort = abort;
+      void navigator.locks.request(key + ':writer', { signal: abort.signal }, () => new Promise<void>(resolve => {
+        if (!active || departing || abort.signal.aborted) { resolve(); return; }
+        if (document.visibilityState !== 'visible' && hasOtherActiveTab()) {
+          if (writerAbort === abort) writerAbort = null;
+          resolve();
+          return;
+        }
+        ownsWriter = true;
+        releaseWriter = resolve;
+        lease();
+        void publish(true);
+      })).catch(() => {
+        if (active && !departing && !abort.signal.aborted) {
+          coordinated = false;
+          void publish(true);
+        }
+      });
+    };
+
+    const yieldToVisibleTab = () => {
+      if (!ownsWriter || document.visibilityState === 'visible' || !hasOtherActiveTab()) return;
+      writeAbort?.abort();
+      writerAbort?.abort(); writerAbort = null;
+      releaseWriter?.(); releaseWriter = null;
+      ownsWriter = false;
     };
 
     controller.current = {
@@ -189,10 +262,12 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
           /* Ignore storage restrictions. */
         }
         lease();
-        void publish(true);
+        acquireWriter();
+        void publish();
       },
       retry: () => {
         lease();
+        acquireWriter();
         void publish(true);
       },
     };
@@ -212,6 +287,7 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
       clearTimeout(hiddenTimer);
       if (document.visibilityState === 'visible') {
         departing = false;
+        acquireWriter();
         hiddenSince = null;
         lastActivity = Date.now();
         lease();
@@ -219,12 +295,13 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
       } else {
         hiddenSince = Date.now();
         lease();
+        yieldToVisibleTab();
         // Wait grace period before transitioning an "online" user to "ausente" when hidden,
         // so brief tab switches don't cause false Ausente flickering.
         hiddenTimer = setTimeout(() => {
           if (!departing && document.visibilityState !== 'visible') {
             lease();
-            void publish(true);
+            void publish();
           }
         }, PRESENCE_HIDDEN_GRACE_MS + 100);
       }
@@ -234,14 +311,31 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
       if (e.key === key && validPresence(e.newValue)) {
         manual = e.newValue;
         setPreference(manual);
-        void publish(true);
+        void publish();
+      } else if (e.key === requestKey) {
+        if (ownsWriter) void publish(true);
+      } else if (e.key === errorKey) {
+        try { if (JSON.parse(e.newValue || 'null')?.status === effective()) setSync('error'); } catch { /* Optional coordination. */ }
+      } else if (e.key === confirmedKey) {
+        // Acknowledgements never trigger another write or count as user activity.
+        try {
+          const confirmed = JSON.parse(e.newValue || 'null');
+          if (confirmed?.status === effective() && Date.now() - confirmed.at < PRESENCE_HEARTBEAT_MS) setSync('saved');
+        } catch { /* Ignore invalid optional storage. */ }
       } else if (e.key?.startsWith(prefix)) {
+        yieldToVisibleTab();
+        acquireWriter();
         void publish();
       }
     };
 
     const onUnload = () => {
       departing = true;
+      writerAbort?.abort();
+      writerAbort = null;
+      releaseWriter?.();
+      releaseWriter = null;
+      ownsWriter = false;
       clearTimeout(hiddenTimer);
       writeAbort?.abort();
       try {
@@ -252,6 +346,7 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
     };
 
     lease();
+    acquireWriter();
     void publish(true);
 
     // Keep heartbeat active even in background tabs so manual statuses (Não incomodar, Ausente, Indisponível)
@@ -259,6 +354,7 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
     const heartbeat = window.setInterval(() => {
       if (manual === 'offline') return;
       lease();
+      acquireWriter();
       void publish();
     }, PRESENCE_HEARTBEAT_MS);
 
@@ -267,7 +363,7 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
     }, 5000);
 
     const onClockSynced = () => {
-      if (manual !== 'offline') void publish(true);
+      if (manual !== 'offline') void publish();
     };
 
     const events = ['pointerdown', 'pointermove', 'keydown', 'touchstart'];

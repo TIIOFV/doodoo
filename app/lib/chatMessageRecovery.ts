@@ -13,7 +13,7 @@ export function startChatMessageRecovery(options: {
   hasReceived?: (id: string) => boolean;
 }) {
   let active = true, scanning = false, bootstrapped = false;
-  let realtimeConnected = false, failures = 0, lastScanAt = 0;
+  let realtimeConnected = false, everConnected = false, rescanAfterReconnect = false, failures = 0, lastScanAt = 0;
   let timer: number | undefined;
   const startedAt = serverNowMs();
   let since = new Date(startedAt - 3000).toISOString();
@@ -52,12 +52,16 @@ export function startChatMessageRecovery(options: {
         }
         bootstrapped = true;
       }
-      // Page forward to avoid silently dropping bursts above the API row limit.
+      // A composite cursor is stable when earlier rows are deleted between pages.
+      // Never advance this cursor from Realtime: older missing events must still recover.
       let newest = since;
-      for (let offset = 0; active; offset += 200) {
-        const { data, error } = await options.client.from('doodoo_mensagens').select('*')
+      let cursor: { created_at: string; id: string } | undefined;
+      while (active) {
+        let query = options.client.from('doodoo_mensagens').select('*')
           .in('canal_id', ids).neq('sender_id', options.userId).gte('created_at', since)
-          .order('created_at', { ascending: true }).order('id', { ascending: true }).range(offset, offset + 199);
+          .order('created_at', { ascending: true }).order('id', { ascending: true }).range(0, 199);
+        if (cursor) query = query.or(`created_at.gt.${cursor.created_at},and(created_at.eq.${cursor.created_at},id.gt.${cursor.id})`);
+        const { data, error } = await query;
         if (error) throw error;
         for (const row of (data || []) as MessageRow[]) {
           if (!active) return;
@@ -65,6 +69,9 @@ export function startChatMessageRecovery(options: {
           if (row.created_at > newest) newest = row.created_at;
         }
         if (!data || data.length < 200) break;
+        const last = data[data.length - 1] as MessageRow;
+        if (cursor?.id === last.id) throw new Error('Recovery cursor did not advance');
+        cursor = last;
       }
       // A small overlap tolerates equal timestamps; the receiver deduplicates IDs.
       since = new Date(Math.max(Date.parse(since), Date.parse(newest) - 1000)).toISOString();
@@ -73,17 +80,25 @@ export function startChatMessageRecovery(options: {
     } catch {
       failures++;
       if (active) options.status(true);
-    } finally { scanning = false; schedule(); }
+    } finally {
+      scanning = false;
+      schedule();
+      if (rescanAfterReconnect && active && failures === 0) {
+        rescanAfterReconnect = false;
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => { void scan(); }, Math.max(0, 2000 - (Date.now() - lastScanAt)));
+      }
+    }
   };
 
   const hint = async (id: unknown) => {
-    if (!active || typeof id !== 'string' || !id || id.length > 128 || pendingHints.has(id) || options.hasReceived?.(id)) return;
+    if (!active || !navigator.onLine || typeof id !== 'string' || !id || id.length > 128 || pendingHints.has(id) || options.hasReceived?.(id)) return;
     pendingHints.add(id);
     try {
       // Fetch with the recipient's authenticated session and normal RLS; never
       // trust sender/content supplied over a public Broadcast channel.
       const { data, error } = await options.client.from('doodoo_mensagens').select('*').eq('id', id).maybeSingle();
-      if (active && !error && data) await options.receive(data as MessageRow, true);
+      if (active && !error && data && !options.hasReceived?.(id)) await options.receive(data as MessageRow, true);
     } catch { /* The periodic scan retries failed lookups. */ }
     finally { pendingHints.delete(id); }
   };
@@ -98,8 +113,11 @@ export function startChatMessageRecovery(options: {
     scan,
     setRealtimeConnected(connected: boolean) {
       if (!active || connected === realtimeConnected) return;
+      const reconnected = connected && everConnected;
+      if (connected) everConnected = true;
       realtimeConnected = connected;
-      if (connected) void scan();
+      if (reconnected && scanning) rescanAfterReconnect = true;
+      else if (connected) void scan();
       else schedule();
     },
     stop() {

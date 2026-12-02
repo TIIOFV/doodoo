@@ -1,0 +1,112 @@
+{
+  "date": "2026-12-02",
+  "branch": "release/doo-doo-fixes-2026-12-01",
+  "head": "8eadd0aceb0af3fffb365e18cc3878dd31f2c22f",
+  "candidateCommitted": false,
+  "candidatePublished": false,
+  "pushed": false,
+  "productionDatabaseAccess": false,
+  "productionSqlExecuted": false,
+  "newInfrastructure": false,
+  "suites": [
+    {
+      "name": "supabase-usage",
+      "artifact": "recovery/local-tests.json",
+      "passed": 11,
+      "failed": 0,
+      "integration": "LOCAL MOCK"
+    },
+    {
+      "name": "chat-message-delivery",
+      "artifact": "delivery/results.json",
+      "passed": 8,
+      "failed": 0,
+      "integration": "LOCAL MOCK"
+    },
+    {
+      "name": "chat-presence-overview",
+      "artifact": "presence/chromium-results.json",
+      "passed": 14,
+      "failed": 0,
+      "integration": "LOCAL MOCK"
+    },
+    {
+      "name": "chat-navigation-audit",
+      "artifact": "navigation/results.json",
+      "passed": 12,
+      "failed": 0,
+      "integration": "LOCAL MOCK"
+    },
+    {
+      "name": "chat-read-cache",
+      "artifact": "cache-tests.json",
+      "passed": 6,
+      "failed": 0,
+      "integration": "LOCAL MOCK"
+    }
+  ],
+  "totalPassed": 51,
+  "commands": {
+    "lint": {
+      "exitCode": 0,
+      "errors": 0,
+      "warnings": 17,
+      "artifact": "lint.json"
+    },
+    "typecheck": {
+      "exitCode": 0,
+      "artifact": "typecheck.log"
+    },
+    "build": {
+      "exitCode": 0,
+      "command": "node scripts/phase-3-local.mjs build",
+      "artifact": "build.log"
+    },
+    "buildLegacy": {
+      "exitCode": 0,
+      "command": "node scripts/phase-3-local.mjs build --legacy",
+      "artifact": "build-legacy.log"
+    }
+  },
+  "browserBuild": "optimized .next-phase3, mock-only environment",
+  "measurements": "Same Next dev browser fixture before/after, separate from optimized-build regressions",
+  "sourceFiles": [
+    {
+      "path": "app/dashboard/layout.tsx",
+      "sha256": "e6e27a37eecc29187cda3ff718568468b51ee84d70058a161272cbeca08106a1"
+    },
+    {
+      "path": "app/dashboard/conversas/page.tsx",
+      "sha256": "fbf3e66a95cca41b9641fbcacf199ca26bb2e436113fc50c6e41ff1457a235e2"
+    },
+    {
+      "path": "app/dashboard/usePortalPresence.tsx",
+      "sha256": "3790e6b34e2731a2169236cfb6207a31ee9dc58054a9f174f3243c16b285855b"
+    },
+    {
+      "path": "app/lib/chatReadCache.ts",
+      "sha256": "ce7f849c515eeb2c3c2bb0687f75f050b98087b1c22996d8e226fb6dee539024"
+    },
+    {
+      "path": "app/lib/chatMessageRecovery.ts",
+      "sha256": "bc5600d5ceb9fe9b2864c1346aad458ca43789a8ba0964ca8ea966211a8315eb"
+    },
+    {
+      "path": "app/lib/chatPresence.ts",
+      "sha256": "93aebfca989f2f60ff78fc98c08afedca4b1dbb327158da3b8309d861fcf6abf"
+    },
+    {
+      "path": "app/lib/useSignOut.ts",
+      "sha256": "deaaebe2b36c5ad3ee690d94ecec3575246b817a8bba8df24aacc9b49770acc7"
+    }
+  ],
+  "limitations": [
+    "No real RLS, Realtime, authenticated production, physical Safari or push integration validation",
+    "No monthly log-byte savings estimated",
+    "Cross-tab presence coordination requires usable Web Locks and storage; other browsers/devices remain independent"
+  ],
+  "nextFeedback": {
+    "reportingPassCompleted": true,
+    "qualifyingFrameworkIssues": 0
+  }
+}

@@ -1,0 +1,11 @@
+PASS healthy Realtime uses one periodic query per minute
+PASS background polling slows down and offline polling makes no requests
+PASS disconnected Realtime keeps the faster recovery fallback
+PASS focus and visibility events coalesce instead of duplicating HTTP reads
+PASS HTTP failures back off and success restores the normal cadence
+PASS a burst above 200 messages is fully recovered without event delivery
+PASS hints skip known messages and verify unknown messages with an HTTP lookup
+PASS deleting earlier rows during a 450-message equal-timestamp burst does not skip later pages
+PASS concurrent hints share a lookup and offline hints defer to recovery
+PASS a reconnect during an outstanding scan schedules one trailing recovery for later messages
+PASS stopping recovery cancels timers and return listeners

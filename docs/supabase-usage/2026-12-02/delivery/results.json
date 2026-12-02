@@ -1,0 +1,37 @@
+{
+  "results": [
+    {
+      "name": "confirmed messages reach center and popup without any Postgres message events",
+      "status": "PASS MOCK"
+    },
+    {
+      "name": "chat preview and sidebar badge update through the verified message when database events are missing",
+      "status": "PASS MOCK"
+    },
+    {
+      "name": "periodic recovery handles old senders when both database events and Broadcast are absent",
+      "status": "PASS MOCK"
+    },
+    {
+      "name": "database events, Broadcast and recovery do not duplicate the same message",
+      "status": "PASS MOCK"
+    },
+    {
+      "name": "a public hint is verified against message access and conversation membership",
+      "status": "PASS MOCK"
+    },
+    {
+      "name": "unread backlog enters the center quietly and cleared alerts stay cleared after reload",
+      "status": "PASS MOCK"
+    },
+    {
+      "name": "WebSocket reconnect restores missed notifications without Broadcast or message events",
+      "status": "PASS MOCK"
+    },
+    {
+      "name": "a failed message write does not broadcast or notify an unconfirmed message",
+      "status": "PASS MOCK"
+    }
+  ],
+  "validation": "Local browser fixture at port 3300 with simulated APIs and WebSockets; fault injection disables message events and Broadcast. No authenticated production access or production writes."
+}

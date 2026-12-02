@@ -1,0 +1,60 @@
+{
+  "results": [
+    {
+      "name": "healthy Realtime uses one periodic query per minute",
+      "status": "PASS LOCAL MOCK"
+    },
+    {
+      "name": "background polling slows down and offline polling makes no requests",
+      "status": "PASS LOCAL MOCK"
+    },
+    {
+      "name": "disconnected Realtime keeps the faster recovery fallback",
+      "status": "PASS LOCAL MOCK"
+    },
+    {
+      "name": "focus and visibility events coalesce instead of duplicating HTTP reads",
+      "status": "PASS LOCAL MOCK"
+    },
+    {
+      "name": "HTTP failures back off and success restores the normal cadence",
+      "status": "PASS LOCAL MOCK"
+    },
+    {
+      "name": "a burst above 200 messages is fully recovered without event delivery",
+      "status": "PASS LOCAL MOCK"
+    },
+    {
+      "name": "hints skip known messages and verify unknown messages with an HTTP lookup",
+      "status": "PASS LOCAL MOCK"
+    },
+    {
+      "name": "deleting earlier rows during a 450-message equal-timestamp burst does not skip later pages",
+      "status": "PASS LOCAL MOCK"
+    },
+    {
+      "name": "concurrent hints share a lookup and offline hints defer to recovery",
+      "status": "PASS LOCAL MOCK"
+    },
+    {
+      "name": "a reconnect during an outstanding scan schedules one trailing recovery for later messages",
+      "status": "PASS LOCAL MOCK"
+    },
+    {
+      "name": "stopping recovery cancels timers and return listeners",
+      "status": "PASS LOCAL MOCK"
+    }
+  ],
+  "productionAccess": false,
+  "baseline": false,
+  "reconnectMeasurement": {
+    "atTwoSeconds": {
+      "getMessages": 4,
+      "received": 1
+    },
+    "atSixtySeconds": {
+      "getMessages": 4,
+      "received": 1
+    }
+  }
+}

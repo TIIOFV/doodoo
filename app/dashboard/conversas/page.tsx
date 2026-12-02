@@ -7,6 +7,7 @@ const ChatGameModal = dynamic(() => import('./ChatGameModal'));
 import { useChatTyping } from './useChatTyping';
 import { PortalPresenceContext } from '../usePortalPresence';
 import { usePortalAccess } from '../PortalAccessContext';
+import { invalidateChatReads, readChatChannels, readChatRecentMessages } from '../../lib/chatReadCache';
 import {
   acceptGameChallenge,
   CHAT_GAMES,
@@ -103,6 +104,8 @@ const getDateLabel = (dateStr: string) => {
   return formatPortalDate(dateStr);
 };
 
+const notifyChatDirectoryChanged = () => window.dispatchEvent(new Event('doodoo:chat_directory_changed'));
+
 const formatGroupMembers = (members: Member[], currentUserId: string) => {
   const others = members.filter(m => m.user_id !== currentUserId);
   if (others.length === 0) return 'Só você';
@@ -147,6 +150,10 @@ function ChatWorkspace() {
 
 
   const { profile: currentUser } = usePortalAccess();
+  const currentUserRef = useRef(currentUser);
+  useLayoutEffect(() => { currentUserRef.current = currentUser; }, [currentUser]);
+  const { user_id: userId, nome: userName, cargo: userRole, setor: userSector } = currentUser;
+  const directoryUser = useMemo(() => ({ user_id: userId, nome: userName, cargo: userRole, setor: userSector }), [userId, userName, userRole, userSector]);
   const hasLoadedInitialData = useRef(false);
   const [chatConnection,setChatConnection]=useState('Conectando…');
   const [focusedMessageId,setFocusedMessageId]=useState<string|null>(()=>typeof window==='undefined'?null:new URLSearchParams(window.location.search).get('messageId'));
@@ -256,16 +263,16 @@ function ChatWorkspace() {
   useEffect(()=>{if(activeTypersCount>0&&stickToBottom.current)scrollToBottom('smooth');},[activeTypersCount,scrollToBottom]);
 
   useEffect(()=>{
-    if(!currentUser)return;
+    const currentUser = directoryUser;
     let mounted=true,loading=false,lastRefresh=Date.now(),checkingMembership=false,lastMembershipCheck=0;
     const refresh=async()=>{
       if(loading||document.visibilityState!=='visible'||Date.now()-lastRefresh<180000)return;loading=true;
       try{
-        const [{data:profiles,error:profilesError},{data:rows,error:channelsError}]=await Promise.all([supabase.from('doodoo_perfis').select('*').eq('status','ativo'),supabase.from('doodoo_canais').select('*')]);
+        const [{data:profiles,error:profilesError},rows]=await Promise.all([supabase.from('doodoo_perfis').select('*').eq('status','ativo'),readChatChannels(supabase,currentUser.user_id)]);
         if(!mounted)return;
-        if(!profilesError&&!channelsError)lastRefresh=Date.now();
+        if(!profilesError)lastRefresh=Date.now();
         if(!profilesError&&profiles)setTeamMembers(profiles);
-        if(!channelsError&&rows){
+        if(rows){
           const permitted=rows.filter(c=>c.membros?.some((m:Member)=>m.user_id===currentUser.user_id));
           const id=activeChatIdRef.current;
           if(id&&!id.startsWith('temp_')&&!permitted.some(c=>c.id===id)){setActiveChatId(null);setIsInfoDrawerOpen(false);}
@@ -295,6 +302,7 @@ function ChatWorkspace() {
           const {data,error}=await supabase.from('doodoo_canais').select('id,membros').eq('id',id).maybeSingle();
           if(!mounted||error||activeChatIdRef.current!==id)return;
           if(!data?.membros?.some((m:Member)=>m.user_id===currentUser.user_id)){
+            invalidateChatReads(supabase,currentUser.user_id);
             setActiveChatId(null);setIsInfoDrawerOpen(false);
             setChannels(prev=>prev.filter(c=>c.id!==id));
           }
@@ -305,7 +313,7 @@ function ChatWorkspace() {
     const timer=setInterval(()=>void refresh(),180000);
     window.addEventListener('online',visible);window.addEventListener('focus',visible);document.addEventListener('visibilitychange',visible);
     return()=>{mounted=false;clearInterval(timer);window.removeEventListener('online',visible);window.removeEventListener('focus',visible);document.removeEventListener('visibilitychange',visible);};
-  },[currentUser, setActiveChatId]);
+  },[directoryUser, setActiveChatId]);
 
   const activeChat = useMemo(() => channels.find(c => c.id === activeChatId) || null, [channels, activeChatId]);
 
@@ -336,22 +344,21 @@ function ChatWorkspace() {
         setIsLoading(!hasLoadedInitialData.current);
         setLoadError(false);
         setAuthError(false);
-        const perfilAtual = currentUser;
+        const perfilAtual = directoryUser;
         if (perfilAtual) {
-          const seteDias = serverNowDate(); seteDias.setDate(seteDias.getDate() - 7);
-
-          const [equipeRes, canaisRes, ultimasMsgsRes] = await Promise.all([
+          if (loadAttempt) invalidateChatReads(supabase, perfilAtual.user_id);
+          const [equipeRes, cachedChannels] = await Promise.all([
             supabase.from('doodoo_perfis').select('*').eq('status', 'ativo'),
-            supabase.from('doodoo_canais').select('*').order('created_at', { ascending: false }),
-            supabase.from('doodoo_mensagens').select('*').gte('created_at', seteDias.toISOString()).order('created_at', { ascending: false })
+            readChatChannels(supabase, perfilAtual.user_id),
           ]);
+          const recentMsgs = await readChatRecentMessages(supabase, perfilAtual.user_id,
+            cachedChannels.filter(c => c.membros?.some(m => m.user_id === perfilAtual.user_id)).map(c => c.id));
 
           if (!active) return;
-          if (equipeRes.error || canaisRes.error || ultimasMsgsRes.error) throw new Error('Chat data unavailable');
+          if (equipeRes.error) throw new Error('Chat data unavailable');
           const membersList: DBProfile[] = equipeRes.data || [];
           setTeamMembers(membersList);
-          const recentMsgs = ultimasMsgsRes.data || [];
-          let rawChannels = canaisRes.data || [];
+          let rawChannels = cachedChannels;
 
           if (perfilAtual.cargo === 'administrador') {
             const allMappedMembers = membersList.map(m => ({ user_id: m.user_id, name: m.nome, role: m.cargo, isAdmin: m.cargo === 'administrador' }));
@@ -361,7 +368,7 @@ function ChatWorkspace() {
               const { data: newGeral, error: generalError } = await supabase.from('doodoo_canais').insert([{ id:generalId, nome: 'Geral', is_group: true, setor: 'Todos', membros: allMappedMembers }]).select().single();
               if(generalError?.code==='23505'){const existing=await supabase.from('doodoo_canais').select('*').eq('id',generalId).single();if(existing.data)rawChannels=[existing.data,...rawChannels];}
               else if(generalError)notifyBell('Canal Geral indisponível','Não foi possível inicializar o canal Geral.');
-              if (newGeral) rawChannels = [newGeral, ...rawChannels];
+              if (newGeral) { rawChannels = [newGeral, ...rawChannels]; notifyChatDirectoryChanged(); }
             } else {
               const currentMemberIds = Array.isArray(geralDbChannel.membros) ? geralDbChannel.membros.map((m: Member) => m.user_id) : [];
               const missingMembers = allMappedMembers.filter(m => !currentMemberIds.includes(m.user_id));
@@ -369,6 +376,7 @@ function ChatWorkspace() {
                 const updatedMembers = [...(geralDbChannel.membros || []), ...missingMembers];
                 await supabase.from('doodoo_canais').update({ membros: updatedMembers }).eq('id', geralDbChannel.id);
                 geralDbChannel.membros = updatedMembers;
+                notifyChatDirectoryChanged();
               }
             }
           }
@@ -464,7 +472,7 @@ function ChatWorkspace() {
     };
     void fetchInitialData();
     return () => { active = false; };
-  }, [notifyBell, loadAttempt, currentUser]);
+  }, [notifyBell, loadAttempt, directoryUser]);
 
   // Activity preserves drafts, but conversation selection and overlays are transient.
   useLayoutEffect(() => () => {
@@ -528,6 +536,7 @@ function ChatWorkspace() {
   }, []);
 
   const mergeMetadata = useCallback(async (id:string, transform:(value:MessageMetadata)=>MessageMetadata, texto?:string) => {
+    invalidateChatReads(supabase,userId,'messages');
     for(let attempt=0;attempt<3;attempt++){
       const row=requireResult<MessageRow>(await supabase.from('doodoo_mensagens').select('*').eq('id',id).single());
       const before=row.metadata || {};
@@ -536,7 +545,7 @@ function ChatWorkspace() {
       if(result.error)throw result.error;if(result.data)return mapDbToMessage(result.data);
     }
     throw new Error('A mensagem foi alterada em outra sessão. Tente novamente.');
-  },[]);
+  },[userId]);
   const fetchMessagesForActiveChannel = useCallback((channelId: string) => {
     const request = ++messageRequest.current;
     olderRequest.current = false; setOlderBusy(false); historyAnchor.current = null;
@@ -552,6 +561,7 @@ function ChatWorkspace() {
       .then(async ({data:msgData,cursor,error:messagesError}) => {
 
     if (activeChatIdRef.current !== channelId || request !== messageRequest.current) return;
+    const currentUser = currentUserRef.current;
     setMessagesLoading(false);
     if(messagesError){
       setMessagesError(true);
@@ -585,6 +595,7 @@ function ChatWorkspace() {
              let allSynced = true;
              for(let offset=0;offset<unreadMsgs.length;offset+=12){
                if(activeChatIdRef.current!==channelId||request!==messageRequest.current)return;
+               if(currentUserRef.current.read_receipts!==true)break;
                const result=await Promise.allSettled(unreadMsgs.slice(offset,offset+12).map(m=>mergeMetadata(m.id,value=>({...value,lidoPor:Array.from(new Set([...(value.lidoPor||[]),currentUser.nome]))}))));
                if(result.some(r=>r.status==='rejected'))allSynced=false;
              }
@@ -599,7 +610,7 @@ function ChatWorkspace() {
       }
     }
     });
-  }, [currentUser, mergeMetadata, notifyBell]);
+  }, [mergeMetadata, notifyBell]);
 
   const loadOlderMessages = async () => {
     const channelId = activeChatIdRef.current;
@@ -653,19 +664,18 @@ function ChatWorkspace() {
 
 
   useEffect(() => {
-    if (!currentUser) return;
-
-    const channelName = `chat_sync_${currentUser.user_id}_${Math.random().toString(36).substring(7)}`;
+    const channelName = `chat_sync_${userId}_${Math.random().toString(36).substring(7)}`;
 
     let receivingMessages = true;
     const receiveChatMessage = async (row: MessageRow) => {
+        const currentUser = currentUserRef.current;
         if (!receivingMessages) return;
         const incoming = mapDbToMessage(row);
         if(seenMessageIds.current.has(incoming.id))return;
         if (!channelsRef.current.some(channel => channel.id === incoming.canal_id)) {
           const { data: channel } = await supabase.from('doodoo_canais').select('*').eq('id', incoming.canal_id).maybeSingle();
-          if (!receivingMessages || !channel?.membros?.some((member: Member) => member.user_id === currentUser.user_id)) return;
-          const peer = channel.membros.find((member: Member) => member.user_id !== currentUser.user_id);
+          if (!receivingMessages || !channel?.membros?.some((member: Member) => member.user_id === userId)) return;
+          const peer = channel.membros.find((member: Member) => member.user_id !== userId);
           const added: ChatChannel = { id: channel.id, name: channel.is_direct ? peer?.name || incoming.sender : channel.nome,
             isGroup: channel.is_group, isDirect: channel.is_direct, members: channel.membros,
             sector: channel.setor, foto_url: channel.foto_url, unread: 0, lastMessage: '', lastMessageTime: '', updatedAt: incoming.created_at };
@@ -694,7 +704,7 @@ function ChatWorkspace() {
                            ? `📎 Ficheiro anexado`
                            : incoming.text,
                  lastMessageTime: incoming.time,
-                 unread: isCurrentlyOpen ? 0 : incoming.sender_id === currentUser.user_id ? c.unread : (c.unread || 0) + 1,
+                 unread: isCurrentlyOpen ? 0 : incoming.sender_id === userId ? c.unread : (c.unread || 0) + 1,
                  updatedAt: incoming.created_at
                };
              }
@@ -710,7 +720,7 @@ function ChatWorkspace() {
 
         // Redundant Spark-style Buzz trigger inside chat view (ChatAttention deduplicates by message ID)
         // so the modal & chime NEVER miss even if layout's realtime socket is reconnecting.
-        if (incoming.metadata?.buzz === true && !incoming.deleted && incoming.sender_id !== currentUser.user_id) {
+        if (incoming.metadata?.buzz === true && !incoming.deleted && incoming.sender_id !== userId) {
           const targetChan = channelsRef.current.find((c) => c.id === incoming.canal_id);
           window.dispatchEvent(
             new CustomEvent('doodoo:chat_buzz', {
@@ -732,20 +742,21 @@ function ChatWorkspace() {
             return [...prev, incoming];
           });
 
-          if (incoming.sender_id !== currentUser.user_id) {
-            if (!incoming.metadata?.buzz) playPortalSound(currentUser.user_id);
+          if (incoming.sender_id !== userId) {
+            if (!incoming.metadata?.buzz) playPortalSound(userId);
             if (currentUser.read_receipts === true) {
                void mergeMetadata(incoming.id,value=>({...value,lidoPor:Array.from(new Set([...(value.lidoPor||[]),currentUser.nome]))})).catch(()=>notifyBell('Leitura não sincronizada','Não foi possível confirmar a leitura desta mensagem.'));
             }
           }
           if(stickToBottom.current)scrollToBottom('smooth');
-        } else if (incoming.sender_id !== currentUser.user_id && !incoming.metadata?.buzz) {
-          playPortalSound(currentUser.user_id);
+        } else if (incoming.sender_id !== userId && !incoming.metadata?.buzz) {
+          playPortalSound(userId);
         }
     };
     const onCommittedMessage = (event: Event) => { void receiveChatMessage((event as CustomEvent<MessageRow>).detail); };
     window.addEventListener('doodoo:chat_message_received', onCommittedMessage);
 
+    let subscribed = false;
     const globalSub = supabase
       .channel(channelName)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'doodoo_mensagens' }, payload => { void receiveChatMessage(payload.new as MessageRow); })
@@ -757,7 +768,7 @@ function ChatWorkspace() {
            if (c.id === updated.canal_id) {
               if (updated.deleted && c.updatedAt === updated.created_at) return { ...c, lastMessage: '🚫 Mensagem apagada' };
               if (updated.metadata?.editedAt && updated.type === 'text' && c.updatedAt === updated.created_at) {
-                return { ...c, lastMessage: updated.sender_id === currentUser.user_id ? `Você: ${updated.text}` : updated.text };
+                return { ...c, lastMessage: updated.sender_id === userId ? `Você: ${updated.text}` : updated.text };
               }
            }
            return c;
@@ -774,10 +785,10 @@ function ChatWorkspace() {
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'doodoo_canais' }, (payload) => {
         const newChannel = payload.new;
-        if (Array.isArray(newChannel.membros) && newChannel.membros.some((m: Member) => m.user_id === currentUser.user_id)) {
+        if (Array.isArray(newChannel.membros) && newChannel.membros.some((m: Member) => m.user_id === userId)) {
           setChannels(prev => {
             if (prev.some(c => c.id === newChannel.id)) return prev;
-            const peer = newChannel.is_direct ? newChannel.membros.find((m: Member) => m.user_id !== currentUser.user_id) : null;
+            const peer = newChannel.is_direct ? newChannel.membros.find((m: Member) => m.user_id !== userId) : null;
             const cleanName = peer ? peer.name : (newChannel.nome || 'Canal').replace(/^Chat:\s*/i, '');
             const mapped: ChatChannel = {
               id: newChannel.id, name: cleanName, isGroup: newChannel.is_group, isDirect: newChannel.is_direct, sector: newChannel.setor,
@@ -796,7 +807,7 @@ function ChatWorkspace() {
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'doodoo_canais' }, (payload) => {
         const updated = payload.new;
         const members=Array.isArray(updated.membros)?updated.membros:[];
-        const remains=members.some((m:Member)=>m.user_id===currentUser.user_id);
+        const remains=members.some((m:Member)=>m.user_id===userId);
         setChannels(prev => remains?prev.map(c => c.id === updated.id ? { ...c, foto_url: updated.foto_url, members, name: c.isDirect ? c.name : updated.nome } : c):prev.filter(c=>c.id!==updated.id));
         if(!remains&&activeChatIdRef.current===updated.id){setActiveChatId(null);setIsInfoDrawerOpen(false);}
       })
@@ -807,10 +818,10 @@ function ChatWorkspace() {
           if (activeChatIdRef.current === deletedId) { setActiveChatId(null); setIsInfoDrawerOpen(false); }
         }
       })
-      .subscribe(status=>{setChatConnection(status==='SUBSCRIBED'?'Conectado':status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'?'Reconectando…':'Conectando…');const id=activeChatIdRef.current;if(status==='SUBSCRIBED'&&id&&!id.startsWith('temp_chat_'))void fetchMessagesForActiveChannel(id);});
+      .subscribe(status=>{setChatConnection(status==='SUBSCRIBED'?'Conectado':status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'?'Reconectando…':'Conectando…');const id=activeChatIdRef.current;if(status==='SUBSCRIBED'){if(subscribed&&id&&!id.startsWith('temp_chat_'))void fetchMessagesForActiveChannel(id);subscribed=true;}});
 
     return () => { receivingMessages = false; window.removeEventListener('doodoo:chat_message_received', onCommittedMessage); void supabase.removeChannel(globalSub); };
-  }, [currentUser, scrollToBottom, mergeMetadata, notifyBell, fetchMessagesForActiveChannel, clearTypingSender, setActiveChatId]);
+  }, [userId, scrollToBottom, mergeMetadata, notifyBell, fetchMessagesForActiveChannel, clearTypingSender, setActiveChatId]);
 
   const resolveChannel = async (requestedId:string,seed?:ChatChannel) => {
     if(!currentUser||!requestedId)throw new Error('Selecione uma conversa válida.');
@@ -826,6 +837,7 @@ function ChatWorkspace() {
       })());
       try {
         const saved=await directRequests.current.get(temporaryId)!;targetChannelId=saved.id;
+        notifyChatDirectoryChanged();
         setChannels(prev=>{
           const hasTemporary=prev.some(c=>c.id===temporaryId);
           return prev.filter(c=>!hasTemporary||c.id!==saved.id).map(c=>c.id===temporaryId?{...c,id:saved.id}:c);
@@ -1303,6 +1315,7 @@ function ChatWorkspace() {
             const updatedMembers=(channel.membros||[]).filter(m=>m.user_id!==currentUser.user_id);
             if(updatedMembers.length&&!updatedMembers.some(m=>m.isAdmin))throw new Error('Promova outro administrador antes de sair do grupo.');
             requireResult(await (updatedMembers.length===0 ? supabase.from('doodoo_canais').delete().eq('id',channelId) : supabase.from('doodoo_canais').update({membros:updatedMembers}).eq('id',channelId)).filter('membros','eq',JSON.stringify(channel.membros)).select().single());
+            notifyChatDirectoryChanged();
           }
           setChannels(prev=>prev.filter(c=>c.id!==channelId));
           setActiveChatId(null);setIsInfoDrawerOpen(false);setConfirmModal(prev=>({...prev,isOpen:false}));
@@ -1339,6 +1352,7 @@ function ChatWorkspace() {
     if (error || !data) {notifyBell('Grupo não criado',error?.message||'Tente novamente.');return;}
     if (data) {
       const newGroup: ChatChannel = { id: data.id, name: data.nome, isGroup: data.is_group, sector: data.setor, unread: 0, members: data.membros, lastMessage: 'Grupo criado com sucesso.', lastMessageTime: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) };
+      notifyChatDirectoryChanged();
       setChannels(prev => [newGroup, ...prev.filter(c=>c.id!==newGroup.id)]);
       setActiveChatId(data.id);
       if (typeof window !== 'undefined') window.history.replaceState(null, '', `/dashboard/conversas?chatId=${data.id}`);
@@ -1393,6 +1407,7 @@ function ChatWorkspace() {
       if(members.length&&!members.some(m=>m.isAdmin))throw new Error('Mantenha ao menos um administrador no grupo.');
       const result=await supabase.from('doodoo_canais').update({membros:members}).eq('id',id).filter('membros','eq',JSON.stringify(live.membros)).select('*').maybeSingle();
       if(result.error)throw result.error;if(!result.data)continue;
+      notifyChatDirectoryChanged();
       setChannels(prev=>prev.map(c=>c.id===id?{...c,members:result.data.membros}:c));return true;
     }
     throw new Error('Os membros mudaram em outra sessão. Tente novamente.');
@@ -1426,6 +1441,7 @@ function ChatWorkspace() {
     e.preventDefault();
     if (!activeChat) return;
     const saved=requireResult<ChannelRow>(await supabase.from('doodoo_canais').update({ foto_url: groupPhotoUrl.trim() }).eq('id', activeChat.id).select('*').single());
+    notifyChatDirectoryChanged();
     setChannels(prev=>prev.map(c=>c.id===activeChat.id?{...c,foto_url:saved.foto_url}:c));
     notifyBell('Foto Salva', 'A imagem do grupo foi atualizada.');
   };

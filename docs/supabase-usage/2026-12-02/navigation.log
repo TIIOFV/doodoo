@@ -1,0 +1,12 @@
+PASS menu re-entry clears selection and overlays while preserving each draft
+PASS mobile return and resizing restore navigation and the conversation list
+PASS URL changes and browser history select only the requested room and message
+PASS editing preserves a separate unsent draft and concurrent message metadata
+PASS preference updates keep subscriptions and directory stable while new messages use current privacy settings
+PASS a privacy change while history is in flight prevents late read-receipt writes
+PASS directory failure offers retry without initializing a false empty general room
+PASS failed history keeps visible messages and supports an inline retry
+PASS a delayed response from an older visit cannot replace a newer history snapshot
+PASS deleting an older message keeps the latest preview and deleted messages are not unread
+PASS attachment completion stays in its original room without clearing a reply in another room
+PASS failed editing retains the correction and the separate composition draft

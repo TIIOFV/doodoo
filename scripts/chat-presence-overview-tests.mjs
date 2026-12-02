@@ -2,7 +2,7 @@ import fs from 'node:fs';import path from 'node:path';import assert from 'node:a
 import playwrightPath from './playwright-path.mjs';import {createSandbox} from './phase-3-sandbox.mjs';
 const {chromium,webkit}=await import(pathToFileURL(path.join(playwrightPath,'index.mjs')).href);
 const engine=process.env.DOO_TEST_ENGINE||'chromium',browser=await(engine==='webkit'?webkit.launch({headless:true}):chromium.launch({channel:'chrome',headless:true}));
-const output='docs/chat-home-audit';fs.mkdirSync(output,{recursive:true});const results=[];
+const output=process.env.DOO_TEST_OUTPUT_DIR||'docs/chat-home-audit';fs.mkdirSync(output,{recursive:true});const results=[];
 async function poll(fn,message){for(let i=0;i<140;i++){if(await fn())return;await new Promise(r=>setTimeout(r,70));}throw Error(message);}
 async function test(name,run){if(process.env.DOO_TEST_FILTER&&!name.includes(process.env.DOO_TEST_FILTER))return;const s=createSandbox(),contexts=[],errors=[];
  const open=async(user=s.a,options={})=>{const context=await browser.newContext({viewport:{width:1440,height:960},timezoneId:'America/Sao_Paulo',...options});contexts.push(context);await s.attach(context,user);const p=await context.newPage();p.setDefaultTimeout(10000);p.setDefaultNavigationTimeout(60000);p.on('pageerror',e=>{errors.push(e.message);console.log('PAGEERROR',name,e.stack);});return p;};
@@ -71,6 +71,55 @@ await test('dashboard shows real priorities, delegated work, upcoming events and
 await test('dashboard respects module access and recovers partial query failures without fake zero counts',async(s,open)=>{
  fixtures(s);s.tables.doodoo_permissoes=s.tables.doodoo_permissoes.filter(p=>p.aba_key!=='agenda');for(let i=0;i<6;i++)s.fail('doodoo_notas','GET');const p=await open();await go(p,'/dashboard');await p.locator('.overview-error').waitFor();assert.equal(await p.locator('.overview-agenda').count(),0);assert(!s.requests.some(r=>r.table==='doodoo_agenda'));assert.equal(await p.locator('.overview-metric').filter({hasText:'Na minha fila'}).locator('strong').innerText(),'2');s.failures=[];await p.locator('.overview-error').getByRole('button',{name:'Tentar novamente'}).click();await p.locator('.overview-error').waitFor({state:'detached'});assert.equal(await p.locator('.overview-note').count(),1);
 });
+await test('three tabs share acknowledged heartbeats, manual offline and writer takeover',async(s,open)=>{
+ const p=await open(),writes=[];await p.context().route('**/rest/v1/doodoo_perfis*',route=>{if(route.request().method()==='PATCH')writes.push(route.request().postDataJSON());return route.fallback();});await p.clock.install();await chat(p);
+ const q=await p.context().newPage(),r=await p.context().newPage();await Promise.all([chat(q),chat(r)]);
+ const patches=()=>s.requests.filter(item=>item.table==='doodoo_perfis'&&item.method==='PATCH').length;
+ const synced=async page=>poll(async()=>await page.getByLabel('Meu status no chat').getAttribute('aria-busy')==='false','presence did not settle');
+ await Promise.all([synced(p),synced(q),synced(r)]);assert.equal(patches(),1);
+ await p.clock.fastForward(65000);await poll(()=>patches()>=2,'shared heartbeat missing');await Promise.all([synced(p),synced(q),synced(r)]);
+ const clocks=await Promise.all([p,q,r].map(tab=>tab.evaluate(id=>({now:Date.now(),locks:!!navigator.locks,confirmed:localStorage.getItem('doodoo:presence:'+id+':confirmed')}),s.a.user_id)));
+ assert.equal(patches(),2,JSON.stringify({writes,clocks}));
+ await p.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'hidden'});document.dispatchEvent(new Event('visibilitychange'));});
+ await p.waitForTimeout(150);assert.equal(patches(),2,'visible-tab handoff repeated a confirmed write');
+ await p.getByLabel('Meu status no chat').selectOption('offline');await poll(()=>s.a.status_presenca==='offline','offline missing');await synced(p);
+ const seen=s.a.last_seen;await p.clock.fastForward(120000);assert.equal(patches(),3,JSON.stringify(writes));assert.equal(s.a.last_seen,seen);
+ await q.getByLabel('Meu status no chat').selectOption('ocupado');await poll(()=>s.a.status_presenca==='ocupado','manual busy missing');await synced(q);assert.equal(patches(),4);
+ await q.close();await p.clock.fastForward(65000);await poll(()=>patches()>=5,'remaining tabs did not renew presence');assert.equal(patches(),5);assert.equal(s.a.status_presenca,'ocupado');
+});
+
+await test('presence remains writable when Web Locks and presence storage are unavailable',async(s,open)=>{
+ const p=await open();await p.context().addInitScript(()=>{
+  Object.defineProperty(navigator,'locks',{value:undefined,configurable:true});
+  for(const name of ['getItem','setItem','removeItem']){const original=Storage.prototype[name];Storage.prototype[name]=function(key,...args){if(String(key).startsWith('doodoo:presence:'))throw Error('Storage disabled for fixture');return original.call(this,key,...args);};}
+ });
+ await chat(p);await poll(()=>s.a.status_presenca==='online','fallback initial write missing');
+ await p.getByLabel('Meu status no chat').selectOption('indisponivel');await poll(()=>s.a.status_presenca==='indisponivel','fallback manual choice missing');
+ s.fail('doodoo_perfis','PATCH');await p.getByLabel('Meu status no chat').selectOption('ocupado');await p.locator('.chat-presence-feedback').filter({hasText:'Não foi possível'}).waitFor();
+ await p.locator('.chat-presence-feedback').getByRole('button',{name:'Tentar novamente'}).click();await poll(()=>s.a.status_presenca==='ocupado','fallback retry failed');
+});
+
+await test('a follower tab receives save errors and can retry through the active writer',async(s,open)=>{
+ const p=await open();await chat(p);const q=await p.context().newPage();await chat(q);
+ s.fail('doodoo_perfis','PATCH');await q.getByLabel('Meu status no chat').selectOption('ocupado');
+ await q.locator('.chat-presence-feedback').filter({hasText:'Não foi possível'}).waitFor();assert.equal(s.a.status_presenca,'online');
+ await q.locator('.chat-presence-feedback').getByRole('button',{name:'Tentar novamente'}).click();
+ await poll(()=>s.a.status_presenca==='ocupado','follower retry was not confirmed');
+ await q.locator('.chat-presence-feedback').filter({hasText:'Não foi possível'}).waitFor({state:'detached'});
+});
+
+await test('unread totals above the API limit include every page and refresh after read and delete events',async(s,open)=>{
+ s.a.read_receipts=false;const created_at=new Date(Date.now()-60000).toISOString();
+ for(let i=0;i<1230;i++)s.tables.doodoo_mensagens.push({id:'unread-'+String(i).padStart(5,'0'),canal_id:'channel-ui',sender_id:s.b.user_id,sender_nome:s.b.nome,texto:'Unread fixture '+i,tipo:'text',metadata:{},created_at});
+ const p=await open();await p.clock.install();await go(p,'/dashboard');
+ const badge=value=>p.getByRole('link',{name:new RegExp('Chat\\s*'+value+'$')}).first();await badge(1230).waitFor();
+ const first=s.tables.doodoo_mensagens[0];first.metadata={lidoPor:[s.a.nome]};s.broadcast('doodoo_mensagens','UPDATE',first,{});
+ await p.waitForTimeout(150);await p.clock.fastForward(3000);await p.evaluate(()=>window.dispatchEvent(new Event('focus')));await badge(1229).waitFor();
+ const removed=s.tables.doodoo_mensagens.splice(1,1)[0];s.broadcast('doodoo_mensagens','DELETE',{},removed);
+ await p.waitForTimeout(150);await p.clock.fastForward(3000);await p.evaluate(()=>window.dispatchEvent(new Event('focus')));await badge(1228).waitFor();
+ await p.getByRole('link',{name:/^Chat/}).first().click();await p.locator('[data-chat-row]').filter({hasText:'Equipe UI'}).getByText('1228',{exact:true}).waitFor();
+});
+
 fs.writeFileSync(output+'/'+engine+(process.env.DOO_TEST_FILTER?'-filtered':'')+'-results.json',JSON.stringify(results,null,2));if(process.env.DOO_TEST_FILTER&&results.every(r=>r.status!=='FAIL')){
  const main=output+'/'+engine+'-results.json';if(fs.existsSync(main)){const previous=JSON.parse(fs.readFileSync(main,'utf8'));const merged=previous.map(row=>results.find(r=>r.name===row.name)?{...results.find(r=>r.name===row.name),verification:'Targeted rerun'}:row);fs.writeFileSync(main,JSON.stringify(merged,null,2));}
 }

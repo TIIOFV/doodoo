@@ -1,0 +1,67 @@
+{
+  "checkedAt": "2026-12-02T15:08:35.655Z",
+  "origin": "https://appdoodoo.vercel.app",
+  "route": "/dashboard",
+  "status": 200,
+  "localHead": "8eadd0aceb0af3fffb365e18cc3878dd31f2c22f",
+  "servedRelease": {
+    "commit": "c5e1d18373495fac54421656cc9d11df4d3c873a",
+    "branch": "main",
+    "environment": "production"
+  },
+  "releaseEndpointStatus": 200,
+  "integratedCommit": "c5e1d18373495fac54421656cc9d11df4d3c873a",
+  "integrationEvidence": "See github-version.json for separately observed PR and Vercel status; this script only checks public bundles.",
+  "assets": [
+    {
+      "asset": "/_next/static/immutable/chunks/1yx_doewx-8fk.js",
+      "status": 200
+    },
+    {
+      "asset": "/_next/static/immutable/chunks/1ghzy8zu4t-gx.js",
+      "status": 200
+    },
+    {
+      "asset": "/_next/static/immutable/chunks/3dsapj-492_bt.js",
+      "status": 200
+    },
+    {
+      "asset": "/_next/static/immutable/chunks/43nh1hbk6mn7w.js",
+      "status": 200
+    },
+    {
+      "asset": "/_next/static/immutable/chunks/turbopack-3xd-7z66s-4wg.js",
+      "status": 200
+    },
+    {
+      "asset": "/_next/static/immutable/chunks/17-8oparjtdlx.js",
+      "status": 200
+    },
+    {
+      "asset": "/_next/static/immutable/chunks/2536tlfwm_j-r.js",
+      "status": 200
+    },
+    {
+      "asset": "/_next/static/immutable/chunks/17om20_l_7hrm.js",
+      "status": 200
+    },
+    {
+      "asset": "/_next/static/immutable/chunks/28cr_ftcva-ph.js",
+      "status": 200
+    },
+    {
+      "asset": "/_next/static/immutable/chunks/27_lsakf6yxon.js",
+      "status": 200
+    },
+    {
+      "asset": "/_next/static/immutable/chunks/0c0hxoamwjsbw.js",
+      "status": 200
+    }
+  ],
+  "signals": {
+    "recoveryCadence60And120": true,
+    "recoveryHintDeduplication": true,
+    "presenceStorageAndHeartbeat": true
+  },
+  "limitation": "Public release metadata and selected bundle signatures do not validate authenticated behavior, RLS or Supabase consumption."
+}
