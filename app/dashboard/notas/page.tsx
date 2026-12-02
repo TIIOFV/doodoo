@@ -2,7 +2,7 @@
 import './notes-workspace.css';
 import { usePortalAccess } from '../PortalAccessContext';
 
-import { primaryActionStyle } from '@/app/components/BrandMark';
+import { navActiveItemStyle, primaryActionStyle } from '@/app/components/BrandMark';
 import { Button, inputStyle, panelStyle } from '@/app/components/ui';
 import { notify as notifyBell, searchKey } from '@/app/lib/domain';
 import { useHydrated } from '@/app/lib/useHydrated';
@@ -459,20 +459,22 @@ export default function AnotacoesPage() {
               <button
                 type="button"
                 onClick={() => setSelectedFolder('Todas')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[13px] transition-all cursor-pointer ${
-                  selectedFolder === 'Todas' ? 'text-white font-semibold' : 'font-medium hover:bg-[var(--surface-hover)]'
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-[10px] text-[13px] border transition-colors cursor-pointer ${
+                  selectedFolder === 'Todas' ? 'font-semibold' : 'font-medium border-transparent hover:bg-[var(--surface-hover)]'
                 }`}
-                style={selectedFolder === 'Todas' ? primaryActionStyle : { color: 'var(--text-muted)' }}
+                style={selectedFolder === 'Todas' ? navActiveItemStyle : { color: 'var(--text-muted)' }}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <Folder className="w-4 h-4 flex-shrink-0" />
-                  <span className="truncate">Todas as Notas</span>
+                  <span className="truncate" style={selectedFolder === 'Todas' ? { color: 'var(--text-main)' } : undefined}>Todas as Notas</span>
                 </div>
                 <span
-                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-                    selectedFolder === 'Todas' ? 'bg-white/20 text-white' : ''
-                  }`}
-                  style={selectedFolder !== 'Todas' ? { backgroundColor: 'var(--bg-input)', color: 'var(--text-muted)' } : undefined}
+                  className="text-[11px] font-semibold px-2 py-0.5 rounded-full tabular-nums"
+                  style={
+                    selectedFolder === 'Todas'
+                      ? { backgroundColor: 'var(--bg-card)', color: 'var(--tab-active)' }
+                      : { backgroundColor: 'var(--bg-input)', color: 'var(--text-muted)' }
+                  }
                 >
                   {notes.length}
                 </span>
@@ -488,20 +490,24 @@ export default function AnotacoesPage() {
                       <button
                         type="button"
                         onClick={() => setSelectedFolder(folder)}
-                        className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[13px] transition-all cursor-pointer ${
-                          isFolderActive ? 'text-white font-semibold' : 'font-medium hover:bg-[var(--surface-hover)]'
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-[10px] text-[13px] border transition-colors cursor-pointer ${
+                          isFolderActive ? 'font-semibold' : 'font-medium border-transparent hover:bg-[var(--surface-hover)]'
                         }`}
-                        style={isFolderActive ? primaryActionStyle : { color: 'var(--text-muted)' }}
+                        style={isFolderActive ? navActiveItemStyle : { color: 'var(--text-muted)' }}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           {isFolderActive ? <FolderOpen className="w-4 h-4 flex-shrink-0" /> : <Folder className="w-4 h-4 flex-shrink-0" />}
-                          <span className="truncate max-w-[118px] text-left">{folder}</span>
+                          <span className="truncate max-w-[118px] text-left" style={isFolderActive ? { color: 'var(--text-main)' } : undefined}>{folder}</span>
                         </div>
                         <span
-                          className={`text-[11px] font-semibold px-2 py-0.5 rounded-full transition-all ${
+                          className={`text-[11px] font-semibold px-2 py-0.5 rounded-full tabular-nums transition-all ${
                             folder !== 'Geral' ? 'mr-6' : ''
-                          } ${isFolderActive ? 'bg-white/20 text-white' : ''}`}
-                          style={!isFolderActive ? { backgroundColor: 'var(--bg-input)', color: 'var(--text-muted)' } : undefined}
+                          }`}
+                          style={
+                            isFolderActive
+                              ? { backgroundColor: 'var(--bg-card)', color: 'var(--tab-active)' }
+                              : { backgroundColor: 'var(--bg-input)', color: 'var(--text-muted)' }
+                          }
                         >
                           {count}
                         </span>
@@ -514,10 +520,8 @@ export default function AnotacoesPage() {
                             e.stopPropagation();
                             confirmDeleteFolder(folder);
                           }}
-                          className={`absolute right-1.5 p-1.5 rounded-lg transition-all cursor-pointer ${
-                            isFolderActive
-                              ? 'text-white/85 hover:text-white hover:bg-white/15 opacity-100'
-                              : 'text-[var(--error-text)] hover:bg-red-500/10 opacity-0 group-hover:opacity-100'
+                          className={`absolute right-1.5 p-1.5 rounded-lg transition-all cursor-pointer text-[var(--error-text)] hover:bg-red-500/10 ${
+                            isFolderActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
                           }`}
                           title="Excluir Pasta"
                         >

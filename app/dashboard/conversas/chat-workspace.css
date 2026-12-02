@@ -157,22 +157,22 @@
 }
 
 .chat-workspace [data-chat-row] {
-  border-radius: 14px;
+  border-radius: 11px;
   box-shadow: none;
-  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .chat-workspace [data-chat-row]:hover {
-  border-color: color-mix(in srgb, var(--tab-active) 28%, var(--border-input));
+  border-color: color-mix(in srgb, var(--tab-active) 26%, var(--border-input));
   background: var(--surface-hover);
 }
 
 .chat-workspace [data-chat-row][aria-pressed='true'] {
-  background: color-mix(in srgb, var(--tab-active) 8%, var(--bg-card));
+  background: var(--accent-soft, color-mix(in srgb, var(--tab-active) 10%, var(--bg-card)));
   color: var(--text-main);
-  border: 1px solid color-mix(in srgb, var(--tab-active) 34%, var(--border-input));
+  border: 1px solid var(--accent-border, color-mix(in srgb, var(--tab-active) 28%, var(--border-input)));
   transform: none;
-  box-shadow: inset 3px 0 0 var(--tab-active), var(--shadow-card, 0 1px 2px rgb(15 23 42 / 0.04));
+  box-shadow: inset 3px 0 0 var(--tab-active);
 }
 
 .chat-workspace .chat-list-filters {

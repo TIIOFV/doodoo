@@ -8,7 +8,7 @@ import ModalShell from '../ModalShell';
 import { useDialogAction } from '../useDialogAction';
 import {useRecordActions} from '../useRecordActions';
 
-import { heroGridStyle, DooDooWatermark, heroSurfaceStyle, primaryActionStyle } from '@/app/components/BrandMark';
+import { navActiveItemStyle, primaryActionStyle } from '@/app/components/BrandMark';
 import { inputStyle, Notice, panelStyle } from '@/app/components/ui';
 import { messageOf,notify,requireResult } from '@/app/lib/domain';
 import { formatPortalDateTime } from '@/app/lib/serverClock';
@@ -446,7 +446,6 @@ export default function ConfiguracoesPage() {
       message: `Deseja realmente ${newStatus === 'bloqueado' ? 'bloquear' : 'desbloquear'} o acesso de ${nome}?`,
       isDestructive: newStatus === 'bloqueado',
       onConfirm: async () => {
-        setConfirmModal(prev => ({ ...prev, isOpen: false }));
         setUpdatingUserId(userId);
         const previousUser = companyUsers.find(u => u.id === userId);
         setCompanyUsers(prev => prev.map(u => u.id === userId ? { ...u, status: newStatus } : u));
@@ -455,6 +454,7 @@ export default function ConfiguracoesPage() {
           const { data, error } = await supabase.from('doodoo_perfis').update({ status: newStatus }).eq('id', userId).select('*').single();
           if (error) throw error;
           if (!data) throw new Error('O banco não confirmou a alteração de status.');
+          setConfirmModal(prev => ({ ...prev, isOpen: false }));
           notifyBell('Status atualizado', `Acesso alterado para ${newStatus}.`);
           void registerLog('Bloqueio/Desbloqueio', `${newStatus === 'bloqueado' ? 'Bloqueou' : 'Desbloqueou'} o acesso de ${nome}.`);
         } catch (error) {
@@ -515,7 +515,6 @@ export default function ConfiguracoesPage() {
       message: `Remover o perfil Doo Doo de ${nome}? A conta de autenticação compartilhada será preservada.`,
       isDestructive: true,
       onConfirm: async () => {
-        setConfirmModal(prev => ({ ...prev, isOpen: false }));
         setUpdatingUserId(id);
 
         try {
@@ -524,6 +523,7 @@ export default function ConfiguracoesPage() {
           if (!data) throw new Error('O banco não confirmou a exclusão do perfil.');
           setCompanyUsers(prev => prev.filter(u => u.id !== id));
           if (currentUsers.length === 1 && currentPage > 1) setCurrentPage(p => Math.max(1, p - 1));
+          setConfirmModal(prev => ({ ...prev, isOpen: false }));
           notifyBell('Colaborador removido', `${nome} foi excluído apenas do Doo Doo. A conta compartilhada do Auth foi preservada.`);
           void registerLog('Remoção de Perfil', `Removeu o perfil Doo Doo de ${nome}; Auth compartilhado preservado.`);
         } catch (error) {
@@ -575,12 +575,12 @@ export default function ConfiguracoesPage() {
     setConfirmModal({
       isOpen: true, title: 'Excluir Categoria', message: `Tem a certeza que deseja excluir a categoria "${nome}"?`, isDestructive: true,
       onConfirm: async () => {
-        setConfirmModal(prev => ({ ...prev, isOpen: false }));
         try {
           const { data, error } = await supabase.from('doodoo_tarefas_categorias').delete().eq('id', id).select('*').single();
           if (error) throw error;
           if (!data) throw new Error('O banco não confirmou a exclusão da categoria.');
           setTaskCategories(prev => prev.filter(c => c.id !== id));
+          setConfirmModal(prev => ({ ...prev, isOpen: false }));
           notifyBell('Categoria removida', `A categoria ${nome} foi excluída.`);
         } catch (error) {
           notifyBell('Categoria não excluída', describeDatabaseFailure(error));
@@ -677,7 +677,6 @@ export default function ConfiguracoesPage() {
       message: `Deseja excluir permanentemente o canal "${canalNome}" e seu histórico? A operação pode ser interrompida por políticas RLS ou dependências do banco.`,
       isDestructive: true,
       onConfirm: async () => {
-        setConfirmModal(prev => ({ ...prev, isOpen: false }));
         setIsPurging(canalId);
         let historyWasDeleted = false;
         try {
@@ -702,6 +701,7 @@ export default function ConfiguracoesPage() {
           if (error) throw error;
           if (!data) throw new Error('O banco não confirmou a remoção do canal. Verifique RLS DELETE em doodoo_canais.');
           setAdminChannels(prev => prev.filter(c => c.id !== canalId));
+          setConfirmModal(prev => ({ ...prev, isOpen: false }));
 
           // O nome atomicWrites não garante, sozinho, que a FK tenha ON DELETE CASCADE.
           if (atomicWrites) {
@@ -736,10 +736,10 @@ export default function ConfiguracoesPage() {
       message: `Deseja apagar definitivamente as mensagens do grupo "${canalNome}"? O canal permanecerá ativo. Esta ação não pode ser desfeita.`,
       isDestructive: true,
       onConfirm: async () => {
-        setConfirmModal(prev => ({ ...prev, isOpen: false }));
         setIsPurging(canalId);
         try {
           const { visibleBefore, removed, remaining } = await deleteVisibleMessages({ channelId: canalId });
+          setConfirmModal(prev => ({ ...prev, isOpen: false }));
           if (visibleBefore === 0) {
             notifyBell('Nenhuma mensagem visível', 'Não há mensagens acessíveis para este canal; isso não confirma que o banco esteja vazio.');
           } else if (remaining > 0) {
@@ -888,112 +888,91 @@ export default function ConfiguracoesPage() {
         </ModalShell>
       )}
 
-      <div className="settings-shell w-full min-h-0 min-w-0 flex-1 flex flex-col lg:flex-row rounded-none md:rounded-2xl border-t md:border overflow-hidden" style={glassContainerStyle}>
-        {/* SIDEBAR DE CONFIGURAÇÕES V2 */}
-        <aside className="settings-sidebar hidden lg:flex flex-col w-[256px] shrink-0" style={glassSidebarStyle}>
-          <div className="p-5 space-y-5 flex-1 overflow-y-auto custom-scrollbar">
-            <div className="flex items-center gap-3 pb-4 border-b" style={{ borderColor: 'var(--border-input)' }}>
+      <div className="settings-shell w-full min-h-0 min-w-0 flex-1 flex flex-col lg:flex-row rounded-none md:rounded-[14px] border-t md:border overflow-hidden" style={glassContainerStyle}>
+        {/* SIDEBAR DE CONFIGURAÇÕES */}
+        <aside className="settings-sidebar hidden lg:flex flex-col w-[248px] shrink-0" style={glassSidebarStyle}>
+          <div className="p-4 space-y-4 flex-1 overflow-y-auto custom-scrollbar">
+            <div className="flex items-center gap-2.5 pb-3.5 border-b" style={{ borderColor: 'var(--border-input)' }}>
               <span className="settings-brand-icon">
                 <Settings className="w-[18px] h-[18px]" />
               </span>
               <div className="min-w-0">
-                <h3 className="font-bold text-[15px] tracking-tight truncate">Painel de Ajustes</h3>
+                <h3 className="font-bold text-[14.5px] tracking-tight truncate">Painel de Ajustes</h3>
                 <p className="text-[11px] font-medium truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                  Doo Doo Workspace
-                </p>
-              </div>
-            </div>
-
-            {/* Cartão compacto do usuário */}
-            <div
-              className="flex items-center gap-3 px-3 py-2.5 rounded-xl border"
-              style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)' }}
-            >
-              <div
-                className="w-9 h-9 rounded-lg flex items-center justify-center text-white font-semibold text-xs flex-shrink-0"
-                style={primaryActionStyle}
-              >
-                {getInitials(currentUser.nome)}
-              </div>
-              <div className="min-w-0">
-                <p className="font-semibold text-[13px] tracking-tight truncate">{currentUser.nome}</p>
-                <p className="text-[10.5px] font-medium uppercase tracking-wider truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                  {currentUser.cargo} · {currentUser.setor}
+                  {currentUser.setor} · {currentUser.cargo}
                 </p>
               </div>
             </div>
 
             <div className="space-y-1">
               <div className="settings-nav-label">
-                <span className="settings-accent-bar" aria-hidden="true" />
                 <span>Pessoal</span>
               </div>
               <button
                 type="button"
                 aria-pressed={activeTab === 'geral'}
                 onClick={() => setActiveTab('geral')}
-                className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] transition-all cursor-pointer ${
-                  activeTab === 'geral' ? 'text-white font-semibold' : 'font-medium hover:bg-[var(--surface-hover)]'
+                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-[10px] text-[13px] border transition-colors cursor-pointer ${
+                  activeTab === 'geral' ? 'font-semibold' : 'font-medium border-transparent hover:bg-[var(--surface-hover)]'
                 }`}
-                style={activeTab === 'geral' ? primaryActionStyle : { color: 'var(--text-muted)' }}
+                style={activeTab === 'geral' ? navActiveItemStyle : { color: 'var(--text-muted)' }}
               >
                 <Settings className="w-4 h-4 flex-shrink-0" />
-                <span className="truncate">Meu Perfil</span>
+                <span className="truncate" style={activeTab === 'geral' ? { color: 'var(--text-main)' } : undefined}>Meu Perfil</span>
               </button>
               <button
                 type="button"
                 aria-pressed={activeTab === 'notificacoes'}
                 onClick={() => setActiveTab('notificacoes')}
-                className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] transition-all cursor-pointer ${
-                  activeTab === 'notificacoes' ? 'text-white font-semibold' : 'font-medium hover:bg-[var(--surface-hover)]'
+                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-[10px] text-[13px] border transition-colors cursor-pointer ${
+                  activeTab === 'notificacoes' ? 'font-semibold' : 'font-medium border-transparent hover:bg-[var(--surface-hover)]'
                 }`}
-                style={activeTab === 'notificacoes' ? primaryActionStyle : { color: 'var(--text-muted)' }}
+                style={activeTab === 'notificacoes' ? navActiveItemStyle : { color: 'var(--text-muted)' }}
               >
                 <Bell className="w-4 h-4 flex-shrink-0" />
-                <span className="truncate">Privacidade</span>
+                <span className="truncate" style={activeTab === 'notificacoes' ? { color: 'var(--text-main)' } : undefined}>Privacidade</span>
               </button>
 
               {isManager && (
                 <>
                   <div className="settings-nav-label pt-3">
-                    <span className="settings-accent-bar" aria-hidden="true" />
                     <span>Gestão</span>
                   </div>
                   <button
                     type="button"
                     aria-pressed={activeTab === 'usuarios'}
                     onClick={() => setActiveTab('usuarios')}
-                    className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] transition-all cursor-pointer ${
-                      activeTab === 'usuarios' ? 'text-white font-semibold' : 'font-medium hover:bg-[var(--surface-hover)]'
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-[10px] text-[13px] border transition-colors cursor-pointer ${
+                      activeTab === 'usuarios' ? 'font-semibold' : 'font-medium border-transparent hover:bg-[var(--surface-hover)]'
                     }`}
-                    style={activeTab === 'usuarios' ? primaryActionStyle : { color: 'var(--text-muted)' }}
+                    style={activeTab === 'usuarios' ? navActiveItemStyle : { color: 'var(--text-muted)' }}
                   >
                     <Users className="w-4 h-4 flex-shrink-0" />
-                    <span className="truncate">Equipe &amp; Colaboradores</span>
+                    <span className="truncate" style={activeTab === 'usuarios' ? { color: 'var(--text-main)' } : undefined}>Equipe &amp; Colaboradores</span>
                   </button>
                   <button
                     type="button"
                     aria-pressed={activeTab === 'permissoes'}
                     onClick={() => setActiveTab('permissoes')}
-                    className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] transition-all cursor-pointer ${
-                      activeTab === 'permissoes' ? 'text-white font-semibold' : 'font-medium hover:bg-[var(--surface-hover)]'
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-[10px] text-[13px] border transition-colors cursor-pointer ${
+                      activeTab === 'permissoes' ? 'font-semibold' : 'font-medium border-transparent hover:bg-[var(--surface-hover)]'
                     }`}
-                    style={activeTab === 'permissoes' ? primaryActionStyle : { color: 'var(--text-muted)' }}
+                    style={activeTab === 'permissoes' ? navActiveItemStyle : { color: 'var(--text-muted)' }}
                   >
                     <Shield className="w-4 h-4 flex-shrink-0" />
-                    <span className="truncate">Permissões de Abas</span>
+                    <span className="truncate" style={activeTab === 'permissoes' ? { color: 'var(--text-main)' } : undefined}>Permissões de Abas</span>
                   </button>
                   <button
                     type="button"
                     aria-pressed={activeTab === 'categorias'}
                     onClick={() => setActiveTab('categorias')}
-                    className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] transition-all cursor-pointer ${
-                      activeTab === 'categorias' ? 'text-white font-semibold' : 'font-medium hover:bg-[var(--surface-hover)]'
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-[10px] text-[13px] border transition-colors cursor-pointer ${
+                      activeTab === 'categorias' ? 'font-semibold' : 'font-medium border-transparent hover:bg-[var(--surface-hover)]'
                     }`}
-                    style={activeTab === 'categorias' ? primaryActionStyle : { color: 'var(--text-muted)' }}
+                    style={activeTab === 'categorias' ? navActiveItemStyle : { color: 'var(--text-muted)' }}
                   >
                     <Tags className="w-4 h-4 flex-shrink-0" />
-                    <span className="truncate">Categorias de Tarefas</span>
+                    <span className="truncate" style={activeTab === 'categorias' ? { color: 'var(--text-main)' } : undefined}>Categorias de Tarefas</span>
                   </button>
                 </>
               )}
@@ -1001,20 +980,19 @@ export default function ConfiguracoesPage() {
               {isAdmin && (
                 <>
                   <div className="settings-nav-label pt-3">
-                    <span className="settings-accent-bar" aria-hidden="true" />
                     <span>Sistema</span>
                   </div>
                   <button
                     type="button"
                     aria-pressed={activeTab === 'logs'}
                     onClick={() => setActiveTab('logs')}
-                    className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] transition-all cursor-pointer ${
-                      activeTab === 'logs' ? 'text-white font-semibold' : 'font-medium hover:bg-[var(--surface-hover)]'
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-[10px] text-[13px] border transition-colors cursor-pointer ${
+                      activeTab === 'logs' ? 'font-semibold' : 'font-medium border-transparent hover:bg-[var(--surface-hover)]'
                     }`}
-                    style={activeTab === 'logs' ? primaryActionStyle : { color: 'var(--text-muted)' }}
+                    style={activeTab === 'logs' ? navActiveItemStyle : { color: 'var(--text-muted)' }}
                   >
                     <Activity className="w-4 h-4 flex-shrink-0" />
-                    <span className="truncate">Auditoria &amp; Dados</span>
+                    <span className="truncate" style={activeTab === 'logs' ? { color: 'var(--text-main)' } : undefined}>Auditoria &amp; Dados</span>
                   </button>
                 </>
               )}
@@ -1025,15 +1003,11 @@ export default function ConfiguracoesPage() {
 
         {/* ÁREA DE CONTEÚDO PRINCIPAL */}
         <div className="settings-main min-h-0 min-w-0 flex-1 flex flex-col h-full overflow-hidden" style={{ backgroundColor: 'var(--bg-card)' }}>
-          {/* HERO HEADER EXECUTIVO V2 */}
-          <header className="settings-header flex flex-col sm:flex-row sm:items-center justify-between gap-4 flex-shrink-0" style={heroSurfaceStyle}>
-            <div className="settings-header-grid" style={heroGridStyle} aria-hidden="true" />
-            <div className="settings-header-art" aria-hidden="true">
-              <DooDooWatermark className="w-full h-full" />
-            </div>
+          {/* EDITORIAL SECTION HEADER */}
+          <header className="settings-header flex flex-col sm:flex-row sm:items-center justify-between gap-4 flex-shrink-0">
             <div className="relative z-10 min-w-0">
               <p className="settings-header-eyebrow">Doo Doo · Configurações</p>
-              <h2 className="font-bold tracking-tight text-white">
+              <h2 className="font-bold tracking-tight">
                 {activeTab === 'geral' && 'Meu Perfil'}
                 {activeTab === 'usuarios' && 'Controle de Colaboradores'}
                 {activeTab === 'permissoes' && 'Permissões e acessos'}
@@ -1052,7 +1026,8 @@ export default function ConfiguracoesPage() {
                     type="submit"
                     form="settings-profile-form"
                     disabled={isSaving || !profileIsDirty}
-                    className="settings-save-btn px-5 py-2.5 rounded-xl text-sm font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70"
+                    className="settings-save-btn px-4 py-2 rounded-[10px] text-[13px] font-semibold text-white transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55"
+                    style={primaryActionStyle}
                   >
                     {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                     <span>Salvar foto</span>

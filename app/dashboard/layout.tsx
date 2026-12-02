@@ -1,5 +1,5 @@
 'use client';
-import { BrandBadge, primaryActionStyle } from '../components/BrandMark';
+import { BrandBadge, navActiveItemStyle, primaryActionStyle } from '../components/BrandMark';
 import { usePwa } from '../components/PwaProvider';
 import { EmptyState, LoadingState, panelStyle } from '../components/ui';
 import { gameLabel, type GameKind } from '../lib/chatGames';
@@ -892,7 +892,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   ];
 
   const mainNav = rawNav.filter((item) => allowedTabs.includes(item.key));
-  const isOverviewPage = pathname === '/dashboard';
   const currentPageTitle =
     mainNav.find((item) => (item.path === '/dashboard' ? pathname === '/dashboard' : pathname.startsWith(item.path)))?.name ||
     'Configurações';
@@ -1239,11 +1238,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             document.body
           )}
 
-        {/* DOO DOO NAVIGATION */}
+        {/* DOO DOO NAVIGATION — ENTERPRISE WORKSPACE RAIL */}
         <aside
           className={`${
-            isCollapsed ? 'w-[78px]' : 'w-[258px]'
-          } hidden lg:flex flex-col transition-all duration-300 relative z-40 flex-shrink-0 border-r`}
+            isCollapsed ? 'w-[72px]' : 'w-[248px]'
+          } hidden lg:flex flex-col transition-all duration-200 relative z-40 flex-shrink-0 border-r`}
           style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-input)' }}
         >
           {/* Recolher/expandir menu */}
@@ -1252,7 +1251,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             aria-label={isCollapsed ? 'Expandir menu' : 'Recolher menu'}
             aria-expanded={!isCollapsed}
             onClick={() => setIsCollapsed(!isCollapsed)}
-            className="absolute -right-3 top-[23px] flex items-center justify-center w-6 h-6 rounded-full border shadow-sm transition-all hover:scale-105 z-50 cursor-pointer"
+            className="absolute -right-3 top-[16px] flex items-center justify-center w-6 h-6 rounded-full border shadow-sm transition-all hover:scale-105 z-50 cursor-pointer"
             style={{
               backgroundColor: 'var(--bg-card)',
               borderColor: 'var(--border-input)',
@@ -1262,121 +1261,59 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             {isCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
           </button>
 
-          {/* Brand Header */}
-          <div className={`h-[70px] shrink-0 flex items-center ${isCollapsed ? 'justify-center px-0' : 'px-5'}`}>
-            <Link href="/dashboard" className="flex items-center gap-3 min-w-0">
+          {/* Brand Header (aligned 56px with top bar) */}
+          <div
+            className={`h-[56px] shrink-0 flex items-center border-b ${isCollapsed ? 'justify-center px-0' : 'px-4'}`}
+            style={{ borderColor: 'var(--border-input)' }}
+          >
+            <Link href="/dashboard" className="flex items-center gap-2.5 min-w-0">
               <BrandBadge size="sm" />
               {!isCollapsed && (
                 <div className="min-w-0">
                   <div className="flex items-baseline gap-1 leading-none">
-                    <span className="font-extrabold text-[15px] tracking-tight" style={{ color: 'var(--text-main)' }}>
+                    <span className="font-bold text-[15px] tracking-tight" style={{ color: 'var(--text-main)' }}>
                       Doo
                     </span>
-                    <span className="font-extrabold text-[15px] tracking-tight" style={{ color: 'var(--tab-active)' }}>
+                    <span className="font-bold text-[15px] tracking-tight" style={{ color: 'var(--tab-active)' }}>
                       Doo
                     </span>
                   </div>
                   <p
-                    className="text-[9px] font-semibold tracking-[0.14em] uppercase mt-1 truncate"
+                    className="text-[10px] font-medium tracking-wide mt-0.5 truncate"
                     style={{ color: 'var(--text-muted)' }}
                   >
-                    PORTAL CORPORATIVO
+                    Portal Corporativo
                   </p>
                 </div>
               )}
             </Link>
           </div>
 
-          {/* Ambiente / setor ativo */}
-          {!isCollapsed && (
-            <div className="px-4 pb-3">
-              <div
-                className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl border"
-                style={{
-                  backgroundColor: 'var(--bg-input)',
-                  borderColor: 'var(--border-input)',
-                }}
-              >
-                <div
-                  className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
-                  style={{
-                    backgroundColor: 'var(--bg-card)',
-                    color: 'var(--tab-active)',
-                    border: '1px solid var(--border-input)',
-                  }}
+          {/* Navegação Principal */}
+          <nav className="flex-1 px-3 py-3 space-y-0.5 overflow-y-auto custom-scrollbar">
+            {!isCollapsed && (
+              <div className="px-2.5 pb-1.5 pt-0.5 flex items-center justify-between gap-2">
+                <span
+                  className="text-[10px] font-semibold uppercase tracking-[0.1em]"
+                  style={{ color: 'var(--text-muted)' }}
                 >
-                  <Building2 className="w-4 h-4" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p
-                    className="text-[9px] font-semibold uppercase tracking-[0.12em] leading-none"
-                    style={{ color: 'var(--text-muted)' }}
-                  >
-                    Ambiente Ativo
-                  </p>
-                  <p className="text-xs font-semibold truncate mt-1" title={currentUser.setor || 'Corporativo'}>
-                    {currentUser.setor || 'Corporativo'}
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Botão Notificações destacado + Popover */}
-          <div className={`px-4 pb-3 relative`} ref={notifRef}>
-            <button
-              type="button"
-              aria-label="Notificações"
-              aria-expanded={isNotifOpen}
-              onClick={toggleNotifPanel}
-              title={isCollapsed ? 'Notificações' : undefined}
-              className={`w-full flex items-center ${
-                isCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-3.5 py-2.5'
-              } rounded-xl border transition-all cursor-pointer relative hover:bg-[var(--surface-hover)]`}
-              style={{
-                backgroundColor: isNotifOpen
-                  ? 'color-mix(in srgb, var(--tab-active) 8%, var(--bg-card))'
-                  : 'var(--bg-card)',
-                borderColor: isNotifOpen
-                  ? 'color-mix(in srgb, var(--tab-active) 35%, var(--border-input))'
-                  : 'var(--border-input)',
-              }}
-            >
-              <div className={`flex items-center ${isCollapsed ? 'justify-center' : 'gap-2.5'}`}>
-                <Bell className="w-4 h-4 flex-shrink-0" style={{ color: 'var(--text-muted)' }} />
-                {!isCollapsed && (
-                  <span className="text-[13px] font-medium" style={{ color: 'var(--text-main)' }}>
-                    Notificações
-                  </span>
-                )}
-              </div>
-              {unreadNotifCount > 0 &&
-                (isCollapsed ? (
-                  <span
-                    className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-semibold flex items-center justify-center border-2"
-                    style={{ borderColor: 'var(--bg-card)' }}
-                  >
-                    {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
-                  </span>
-                ) : (
-                  <span className="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-semibold leading-none">
-                    {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
-                  </span>
-                ))}
-            </button>
-
-            {isNotifOpen && (
-              <div
-                className="absolute top-0 left-[calc(100%+12px)] w-[396px] rounded-2xl p-2 z-[999]"
-                style={solidDropdown}
-              >
-                {renderNotifPanelBody('max-h-[58vh]')}
+                  Workspace
+                </span>
+                <span
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold truncate max-w-[120px] border"
+                  style={{
+                    backgroundColor: 'var(--bg-input)',
+                    borderColor: 'var(--border-input)',
+                    color: 'var(--text-main)',
+                  }}
+                  title={currentUser.setor || 'Corporativo'}
+                >
+                  <Building2 className="w-2.5 h-2.5 flex-shrink-0" style={{ color: 'var(--tab-active)' }} />
+                  <span className="truncate">{currentUser.setor || 'Corporativo'}</span>
+                </span>
               </div>
             )}
-          </div>
 
-          {/* Navegação Principal */}
-          <nav className="flex-1 px-4 py-1 space-y-1 overflow-y-auto custom-scrollbar">
             {mainNav.map((item) => {
               const isActive = item.path === '/dashboard' ? pathname === '/dashboard' : pathname.startsWith(item.path);
               return (
@@ -1386,28 +1323,32 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   aria-current={isActive ? 'page' : undefined}
                   title={isCollapsed ? item.name : undefined}
                   className={`flex items-center ${
-                    isCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-3.5 py-2.5'
-                  } rounded-xl transition-all group relative ${isActive ? '' : 'hover:bg-[var(--surface-hover)]'}`}
-                  style={
-                    isActive
-                      ? {
-                          ...primaryActionStyle,
-                          color: '#ffffff',
-                        }
-                      : { color: 'var(--text-muted)' }
-                  }
+                    isCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2'
+                  } rounded-[10px] border transition-colors group relative ${
+                    isActive ? '' : 'border-transparent hover:bg-[var(--surface-hover)]'
+                  }`}
+                  style={isActive ? navActiveItemStyle : { color: 'var(--text-muted)' }}
                 >
-                  <div className={`flex items-center ${isCollapsed ? 'justify-center w-full' : 'gap-3 min-w-0 flex-1'}`}>
+                  {isActive && !isCollapsed && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full"
+                      style={{ backgroundColor: 'var(--tab-active)' }}
+                    />
+                  )}
+                  <div className={`flex items-center ${isCollapsed ? 'justify-center w-full' : 'gap-2.5 min-w-0 flex-1'}`}>
                     <item.icon
-                      className={`w-[18px] h-[18px] flex-shrink-0 transition-colors ${
-                        isActive ? 'text-white' : 'group-hover:text-[var(--text-main)]'
+                      className={`w-[17px] h-[17px] flex-shrink-0 transition-colors ${
+                        isActive ? '' : 'group-hover:text-[var(--text-main)]'
                       }`}
+                      style={isActive ? { color: 'var(--tab-active)' } : undefined}
                     />
                     {!isCollapsed && (
                       <span
-                        className={`text-[13.5px] tracking-tight truncate transition-colors ${
-                          isActive ? 'font-semibold text-white' : 'font-medium group-hover:text-[var(--text-main)]'
+                        className={`text-[13.5px] tracking-[-0.01em] truncate transition-colors ${
+                          isActive ? 'font-semibold' : 'font-medium group-hover:text-[var(--text-main)]'
                         }`}
+                        style={isActive ? { color: 'var(--text-main)' } : undefined}
                       >
                         {item.name}
                       </span>
@@ -1415,16 +1356,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   </div>
                   {item.badge && !isCollapsed && (
                     <span
-                      className={`ml-2 px-1.5 py-0.5 rounded-full text-[10px] font-semibold leading-none ${
-                        isActive ? 'bg-white/25 text-white' : 'bg-red-500 text-white'
-                      }`}
+                      className="ml-2 px-1.5 py-0.5 rounded-full text-[10px] font-semibold leading-none tabular-nums"
+                      style={
+                        isActive
+                          ? { backgroundColor: 'var(--tab-active)', color: '#ffffff' }
+                          : { backgroundColor: '#ef4444', color: '#ffffff' }
+                      }
                     >
                       {item.badge}
                     </span>
                   )}
                   {item.badge && isCollapsed && (
                     <span
-                      className="absolute top-1 right-1.5 w-2 h-2 rounded-full bg-red-500 ring-2"
+                      className="absolute top-1.5 right-2 w-2 h-2 rounded-full bg-red-500 ring-2"
                       style={{ '--tw-ring-color': 'var(--bg-card)' } as React.CSSProperties}
                     />
                   )}
@@ -1434,32 +1378,45 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
             <div className="my-3 h-px" style={{ backgroundColor: 'var(--border-input)' }} />
 
+            {!isCollapsed && (
+              <p
+                className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.1em]"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                Sistema
+              </p>
+            )}
+
             <Link
               href="/dashboard/configuracoes"
               aria-current={isSettingsActive ? 'page' : undefined}
               title={isCollapsed ? 'Configurações' : undefined}
               className={`flex items-center ${
-                isCollapsed ? 'justify-center px-0 py-2.5' : 'gap-3 px-3.5 py-2.5'
-              } rounded-xl transition-all group ${isSettingsActive ? '' : 'hover:bg-[var(--surface-hover)]'}`}
-              style={
-                isSettingsActive
-                  ? {
-                      ...primaryActionStyle,
-                      color: '#ffffff',
-                    }
-                  : { color: 'var(--text-muted)' }
-              }
+                isCollapsed ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-3 py-2'
+              } rounded-[10px] border transition-colors group relative ${
+                isSettingsActive ? '' : 'border-transparent hover:bg-[var(--surface-hover)]'
+              }`}
+              style={isSettingsActive ? navActiveItemStyle : { color: 'var(--text-muted)' }}
             >
+              {isSettingsActive && !isCollapsed && (
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full"
+                  style={{ backgroundColor: 'var(--tab-active)' }}
+                />
+              )}
               <Settings
-                className={`w-[18px] h-[18px] flex-shrink-0 transition-colors ${
-                  isSettingsActive ? 'text-white' : 'group-hover:text-[var(--text-main)]'
+                className={`w-[17px] h-[17px] flex-shrink-0 transition-colors ${
+                  isSettingsActive ? '' : 'group-hover:text-[var(--text-main)]'
                 }`}
+                style={isSettingsActive ? { color: 'var(--tab-active)' } : undefined}
               />
               {!isCollapsed && (
                 <span
-                  className={`text-[13.5px] tracking-tight truncate transition-colors ${
-                    isSettingsActive ? 'font-semibold text-white' : 'font-medium group-hover:text-[var(--text-main)]'
+                  className={`text-[13.5px] tracking-[-0.01em] truncate transition-colors ${
+                    isSettingsActive ? 'font-semibold' : 'font-medium group-hover:text-[var(--text-main)]'
                   }`}
+                  style={isSettingsActive ? { color: 'var(--text-main)' } : undefined}
                 >
                   Configurações
                 </span>
@@ -1472,33 +1429,38 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               title={environment !== 'shared' ? 'Integração Iris desativada neste ambiente' : isCollapsed ? 'Iris Gestão' : undefined}
               onClick={handleIrisRedirect}
               className={`w-full flex items-center ${
-                isCollapsed ? 'justify-center px-0 py-2.5' : 'gap-3 px-3.5 py-2.5'
-              } rounded-xl transition-all group cursor-pointer text-left hover:bg-[var(--surface-hover)]`}
+                isCollapsed ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-3 py-2'
+              } rounded-[10px] border border-transparent transition-colors group cursor-pointer text-left hover:bg-[var(--surface-hover)]`}
               style={{ color: 'var(--text-muted)' }}
             >
-              <ExternalLink className="w-[18px] h-[18px] flex-shrink-0 group-hover:text-[var(--text-main)] transition-colors" />
+              <ExternalLink className="w-[17px] h-[17px] flex-shrink-0 group-hover:text-[var(--text-main)] transition-colors" />
               {!isCollapsed && (
-                <span className="text-[13.5px] font-medium tracking-tight truncate group-hover:text-[var(--text-main)] transition-colors">
+                <span className="text-[13.5px] font-medium tracking-[-0.01em] truncate group-hover:text-[var(--text-main)] transition-colors">
                   Iris Gestão
                 </span>
               )}
             </button>
           </nav>
 
-          {/* Rodapé do Usuário + Sair do Sistema */}
-          <div className="p-4 mt-auto border-t space-y-3" style={{ borderColor: 'var(--border-input)' }}>
-            <div className={`flex items-center ${isCollapsed ? 'justify-center' : 'gap-3'}`}>
+          {/* Rodapé do Usuário + Ações */}
+          <div className="p-3 mt-auto border-t space-y-2" style={{ borderColor: 'var(--border-input)' }}>
+            <Link
+              href="/dashboard/configuracoes"
+              className={`flex items-center ${
+                isCollapsed ? 'justify-center p-1' : 'gap-2.5 p-2'
+              } rounded-[10px] transition-colors hover:bg-[var(--surface-hover)]`}
+            >
               <div className="relative flex-shrink-0">
                 {currentUser.avatar_url ? (
                   <img
                     src={currentUser.avatar_url}
                     alt="Avatar"
-                    className="w-9 h-9 rounded-xl object-cover border"
+                    className="w-8 h-8 rounded-lg object-cover border"
                     style={{ borderColor: 'var(--border-input)' }}
                   />
                 ) : (
                   <div
-                    className="w-9 h-9 rounded-xl flex items-center justify-center text-white font-semibold text-xs"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-semibold text-xs"
                     style={primaryActionStyle}
                   >
                     {getInitials(currentUser.nome || '')}
@@ -1515,7 +1477,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   </p>
                 </div>
               )}
-            </div>
+            </Link>
 
             {!pwa.installed && pwa.canInstall && (
               <button
@@ -1531,13 +1493,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 }}
                 title={isCollapsed ? 'Instalar aplicativo' : undefined}
                 className={`w-full flex items-center justify-center gap-2 ${
-                  isCollapsed ? 'py-2.5 px-0' : 'py-2.5 px-3'
-                } rounded-xl border text-[11px] font-semibold uppercase tracking-wider transition-colors cursor-pointer hover:brightness-105`}
-                style={{
-                  backgroundColor: 'color-mix(in srgb, var(--tab-active) 10%, var(--bg-card))',
-                  borderColor: 'color-mix(in srgb, var(--tab-active) 32%, var(--border-input))',
-                  color: 'var(--tab-active)',
-                }}
+                  isCollapsed ? 'py-2 px-0' : 'py-2 px-3'
+                } rounded-[10px] border text-xs font-semibold transition-colors cursor-pointer hover:brightness-105`}
+                style={navActiveItemStyle}
               >
                 <Download className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
                 {!isCollapsed && <span>{pwa.installing ? 'Instalando…' : 'Instalar app'}</span>}
@@ -1549,11 +1507,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               aria-label="Sair do sistema"
               onClick={handleLogout}
               title={isCollapsed ? 'Sair do sistema' : undefined}
-              className={`w-full flex items-center justify-center gap-2 ${
-                isCollapsed ? 'py-2.5 px-0' : 'py-2.5 px-3'
-              } rounded-xl border text-[11px] font-semibold uppercase tracking-wider transition-colors cursor-pointer hover:bg-red-500/10 hover:text-[var(--error-text)] hover:border-red-500/30`}
+              className={`w-full flex items-center ${
+                isCollapsed ? 'justify-center py-2 px-0' : 'justify-center gap-2 py-2 px-3'
+              } rounded-[10px] border text-xs font-medium transition-colors cursor-pointer hover:bg-red-500/10 hover:text-[var(--error-text)] hover:border-red-500/30`}
               style={{
-                backgroundColor: 'var(--bg-card)',
+                backgroundColor: 'transparent',
                 borderColor: 'var(--border-input)',
                 color: 'var(--text-muted)',
               }}
@@ -1561,71 +1519,58 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <LogOut className="w-3.5 h-3.5 flex-shrink-0" />
               {!isCollapsed && <span>Sair do sistema</span>}
             </button>
-
-            {!isCollapsed && (
-              <p
-                className="text-center text-[10px] font-medium tracking-[0.14em] uppercase opacity-55"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                RELEASE 2.0.0
-              </p>
-            )}
           </div>
         </aside>
 
         {/* ÁREA PRINCIPAL */}
         <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <header
-            className={`portal-page-header relative z-20 shrink-0 min-h-[60px] items-center justify-between px-4 md:px-8 transition-colors duration-300 ${
+            className={`portal-page-header relative z-20 shrink-0 min-h-[56px] items-center justify-between px-4 md:px-6 transition-colors duration-200 ${
               hideBottomNavOnMobile ? 'hidden' : pathname.startsWith('/dashboard/tarefas') ? 'hidden lg:flex' : 'flex'
             }`}
             style={headerStyle}
           >
-            <div className="portal-header-identity flex min-w-0 items-center gap-3">
+            <div className="portal-header-identity flex min-w-0 items-center gap-2.5">
               {/* Marca compacta no Mobile */}
-              <div className="portal-mobile-brand lg:hidden flex items-center gap-2.5 min-w-0">
+              <div className="portal-mobile-brand lg:hidden flex items-center gap-2 min-w-0">
                 <BrandBadge size="sm" />
               </div>
 
-              <div className="flex min-w-0 flex-col justify-center">
-                {isOverviewPage ? (
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="hidden sm:inline text-xs font-medium"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      Portal Corporativo
-                    </span>
-                    <span className="hidden sm:inline text-xs opacity-40">/</span>
-                    <h2 className="text-base md:text-[15px] font-semibold tracking-tight">{currentPageTitle}</h2>
-                  </div>
-                ) : (
-                  <h2 className="text-lg md:text-xl font-bold tracking-tight">{currentPageTitle}</h2>
-                )}
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  className="hidden sm:inline text-xs font-medium"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  Doo Doo
+                </span>
+                <span className="hidden sm:inline text-xs opacity-35">/</span>
+                <h2 className="text-[15px] md:text-[15px] font-semibold tracking-tight truncate">{currentPageTitle}</h2>
               </div>
             </div>
 
-            <div className="portal-header-actions flex items-center gap-3" ref={mobileNotifRef}>
-              <Link href="/dashboard/configuracoes" aria-label="Meu perfil" className="portal-mobile-profile lg:hidden" aria-current={isSettingsActive ? 'page' : undefined}>{currentUser.avatar_url ? <img src={currentUser.avatar_url} alt="" /> : <span>{getInitials(currentUser.nome)}</span>}</Link>
-              <div className="lg:hidden relative">
+            <div className="portal-header-actions flex items-center gap-2.5">
+              {/* Central de Alertas — Desktop */}
+              <div className="hidden lg:block relative" ref={notifRef}>
                 <button
                   type="button"
                   aria-label="Notificações"
                   aria-expanded={isNotifOpen}
                   onClick={toggleNotifPanel}
-                  className="portal-mobile-alerts p-2.5 rounded-xl cursor-pointer border relative transition-colors"
-                  style={{
-                    backgroundColor: 'var(--bg-card)',
-                    borderColor: 'var(--border-input)',
-                    color: 'var(--text-main)',
-                  }}
+                  className="inline-flex items-center gap-2 px-3 py-1.5 min-h-[36px] rounded-[10px] border text-xs font-medium transition-colors cursor-pointer relative hover:bg-[var(--surface-hover)]"
+                  style={
+                    isNotifOpen
+                      ? navActiveItemStyle
+                      : {
+                          backgroundColor: 'var(--bg-card)',
+                          borderColor: 'var(--border-input)',
+                          color: 'var(--text-main)',
+                        }
+                  }
                 >
-                  <Bell className="w-5 h-5" />
+                  <Bell className="w-4 h-4 flex-shrink-0" style={{ color: isNotifOpen ? 'var(--tab-active)' : 'var(--text-muted)' }} />
+                  <span>Notificações</span>
                   {unreadNotifCount > 0 && (
-                    <span
-                      className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-semibold flex items-center justify-center border-2"
-                      style={{ borderColor: 'var(--bg-card)' }}
-                    >
+                    <span className="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-semibold leading-none tabular-nums">
                       {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
                     </span>
                   )}
@@ -1633,12 +1578,50 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
                 {isNotifOpen && (
                   <div
-                    className="absolute top-14 right-0 w-[88vw] max-w-[360px] rounded-2xl p-2 z-[999]"
+                    className="absolute top-[calc(100%+8px)] right-0 w-[392px] rounded-2xl p-2 z-[999]"
                     style={solidDropdown}
                   >
-                    {renderNotifPanelBody('max-h-[52vh]')}
+                    {renderNotifPanelBody('max-h-[58vh]')}
                   </div>
                 )}
+              </div>
+
+              {/* Mobile Profile & Alerts */}
+              <div className="lg:hidden flex items-center gap-2" ref={mobileNotifRef}>
+                <Link href="/dashboard/configuracoes" aria-label="Meu perfil" className="portal-mobile-profile lg:hidden" aria-current={isSettingsActive ? 'page' : undefined}>{currentUser.avatar_url ? <img src={currentUser.avatar_url} alt="" /> : <span>{getInitials(currentUser.nome)}</span>}</Link>
+                <div className="relative">
+                  <button
+                    type="button"
+                    aria-label="Notificações"
+                    aria-expanded={isNotifOpen}
+                    onClick={toggleNotifPanel}
+                    className="portal-mobile-alerts p-2.5 rounded-xl cursor-pointer border relative transition-colors"
+                    style={{
+                      backgroundColor: 'var(--bg-card)',
+                      borderColor: 'var(--border-input)',
+                      color: 'var(--text-main)',
+                    }}
+                  >
+                    <Bell className="w-5 h-5" />
+                    {unreadNotifCount > 0 && (
+                      <span
+                        className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-semibold flex items-center justify-center border-2"
+                        style={{ borderColor: 'var(--bg-card)' }}
+                      >
+                        {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                      </span>
+                    )}
+                  </button>
+
+                  {isNotifOpen && (
+                    <div
+                      className="absolute top-14 right-0 w-[88vw] max-w-[360px] rounded-2xl p-2 z-[999]"
+                      style={solidDropdown}
+                    >
+                      {renderNotifPanelBody('max-h-[52vh]')}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </header>

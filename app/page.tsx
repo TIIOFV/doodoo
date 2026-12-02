@@ -223,7 +223,7 @@ export default function LoginPage() {
       <main className="flex-1 flex flex-col justify-between px-4 sm:px-8 py-8 lg:py-10 relative">
         <div className="flex-1 flex items-center justify-center -mt-6 lg:mt-0">
           <div
-            className="w-full max-w-[424px] rounded-2xl border p-7 sm:p-9 transition-all duration-300"
+            className="w-full max-w-[420px] rounded-[16px] border p-7 sm:p-8 transition-all duration-200"
             style={{
               backgroundColor: 'var(--bg-card)',
               borderColor: 'var(--border-input)',
@@ -271,7 +271,7 @@ export default function LoginPage() {
                     >
                       Usuário corporativo
                     </label>
-                    <div className="login-email-control flex items-center min-w-0 rounded-xl border focus-within:ring-2 overflow-hidden" style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)', '--tw-ring-color': 'var(--tab-active)' } as React.CSSProperties}>
+                    <div className="login-email-control flex items-center min-w-0 rounded-[10px] border focus-within:ring-2 overflow-hidden" style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)', '--tw-ring-color': 'var(--tab-active)' } as React.CSSProperties}>
                       <Mail
                         className="w-4 h-4 ml-3.5 flex-shrink-0 pointer-events-none"
                         style={{ color: 'var(--text-muted)' }}
@@ -332,7 +332,7 @@ export default function LoginPage() {
                         autoComplete="current-password"
                         placeholder="••••••••"
                         disabled={loading}
-                        className="w-full pl-10 pr-11 py-3 text-[16px] md:text-sm font-medium rounded-xl border focus:outline-none focus:ring-2 transition-all disabled:opacity-50"
+                        className="w-full pl-10 pr-11 py-3 text-[16px] md:text-sm font-medium rounded-[10px] border focus:outline-none focus:ring-2 transition-all disabled:opacity-50"
                         style={{
                           backgroundColor: 'var(--bg-input)',
                           borderColor: 'var(--border-input)',
@@ -387,7 +387,7 @@ export default function LoginPage() {
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full py-3.5 px-4 rounded-xl text-sm font-semibold text-white transition-all hover:brightness-105 active:scale-[0.99] flex items-center justify-between group border-0 disabled:opacity-70 disabled:cursor-not-allowed cursor-pointer mt-2"
+                    className="w-full py-3 px-4 rounded-[10px] text-sm font-semibold text-white transition-all hover:brightness-105 active:scale-[0.99] flex items-center justify-between group border-0 disabled:opacity-70 disabled:cursor-not-allowed cursor-pointer mt-2"
                     style={primaryActionStyle}
                   >
                     {loading ? (

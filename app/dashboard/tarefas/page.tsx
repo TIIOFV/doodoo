@@ -6,6 +6,7 @@ import { isTaskOverdue,occurrenceId,requireResult,searchKey,taskDeadline } from 
 import { atomicWrites } from '@/app/lib/environment';
 import { formatPortalDateTime, serverNowDate, serverNowIso } from '@/app/lib/serverClock';
 
+import { navActiveItemStyle, primaryActionStyle } from '@/app/components/BrandMark';
 import { Button,EmptyState,inputStyle,panelStyle,sidebarStyle } from '@/app/components/ui';
 import { useHydrated } from '@/app/lib/useHydrated';
 import ModalShell from '../ModalShell';
@@ -150,7 +151,6 @@ export default function TarefasPage() {
 
   const glassContainerStyle = panelStyle;
   const glassSidebarStyle = sidebarStyle;
-  const glassItemStyle = panelStyle;
   const solidCardStyle = panelStyle;
   const solidInputStyle = inputStyle;
 
@@ -597,181 +597,306 @@ export default function TarefasPage() {
   return (
     <div ref={taskMotionRoot} aria-busy={recordActions.pending > 0} className={`task-workspace w-full h-full min-h-0 min-w-0 flex-1 flex flex-col animate-in fade-in duration-300 relative z-0`}>
 
-      <div className="w-full flex-1 flex flex-col lg:flex-row rounded-xl rounded-bl-none rounded-br-none md:rounded-xl md:rounded-xl border-t border-l-0 border-r-0 border-b-0 md:border overflow-hidden relative z-10" style={glassContainerStyle}>
+      <div className="w-full flex-1 flex flex-col lg:flex-row rounded-none md:rounded-[14px] border-t md:border overflow-hidden relative z-10" style={{ ...glassContainerStyle, boxShadow: 'var(--shadow-card)' }}>
 
         {/* ==========================================================
             COLUNA 1: MENU DE LISTAS E ALTERNÂNCIA
             ========================================================== */}
         {!selectedTaskId && (
-          <div className="lg:hidden flex flex-col border-b flex-shrink-0" style={{ borderColor: 'var(--border-input)' }}>
-            <div className="flex items-center justify-between p-5 md:p-6">
-              <div className="flex items-center space-x-3">
-                <div className="w-10 h-10 rounded-xl bg-brand-panel flex items-center justify-center text-white shadow-sm">
-                  <CheckSquare className="w-5 h-5" />
-                </div>
+          <div className="lg:hidden flex flex-col border-b flex-shrink-0" style={{ borderColor: 'var(--border-input)', backgroundColor: 'var(--bg-card)' }}>
+            <div className="flex items-center justify-between px-4 pt-4 pb-3">
+              <div className="flex items-center gap-2.5">
+                <span className="task-brand-icon">
+                  <CheckSquare className="w-[18px] h-[18px]" />
+                </span>
                 <div>
-                  <h3 className="font-semibold text-[15px] tracking-tight">Fila de Tarefas</h3>
-                  <div className="flex items-center space-x-1.5 opacity-75">
-                    <Shield className="w-3 h-3 text-brand-panel" />
-                    <span className="text-xs font-medium uppercase tracking-widest">{currentUser.nome}</span>
+                  <h3 className="font-bold text-[15px] tracking-tight">Fila de Tarefas</h3>
+                  <div className="flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
+                    <Shield className="w-3 h-3" style={{ color: 'var(--tab-active)' }} />
+                    <span className="text-[11px] font-medium">{currentUser.nome} · {currentUser.setor}</span>
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="px-5 pb-4">
-              <div className="grid grid-cols-2 gap-2 p-1.5 rounded-xl border" style={glassItemStyle}>
-                <button onClick={() => { setViewMode('minha'); setSelectedTaskId(null); }} className={`py-2.5 rounded-lg text-xs font-medium transition-all cursor-pointer shadow-sm ${viewMode === 'minha' ? 'bg-brand-panel text-white' : 'opacity-70 hover:opacity-100'}`}>Minhas</button>
-                <button onClick={() => { setViewMode('delegadas'); setSelectedTaskId(null); }} className={`py-2.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center justify-center space-x-2 shadow-sm ${viewMode === 'delegadas' ? 'bg-brand-panel text-white' : 'opacity-70 hover:opacity-100'}`}>
+            <div className="px-4 pb-3">
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-[10px] border" style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)' }}>
+                <button type="button" onClick={() => { setViewMode('minha'); setSelectedTaskId(null); }} className={`py-2 rounded-[8px] text-xs font-semibold transition-all cursor-pointer ${viewMode === 'minha' ? 'shadow-sm' : ''}`} style={viewMode === 'minha' ? { backgroundColor: 'var(--bg-card)', color: 'var(--tab-active)' } : { color: 'var(--text-muted)' }}>Minhas</button>
+                <button type="button" onClick={() => { setViewMode('delegadas'); setSelectedTaskId(null); }} className={`py-2 rounded-[8px] text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${viewMode === 'delegadas' ? 'shadow-sm' : ''}`} style={viewMode === 'delegadas' ? { backgroundColor: 'var(--bg-card)', color: 'var(--tab-active)' } : { color: 'var(--text-muted)' }}>
                   <span>Delegadas</span>
-                  {delegatedCount > 0 && <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${viewMode === 'delegadas' ? 'bg-white/20' : 'bg-black/10 dark:bg-white/10'}`}>{delegatedCount}</span>}
+                  {delegatedCount > 0 && <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--tab-active)' }}>{delegatedCount}</span>}
                 </button>
               </div>
             </div>
 
-            <div className="flex overflow-x-auto px-5 pb-5 space-x-3 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:'none'] [scrollbar-width:'none']">
+            <div className="flex overflow-x-auto px-4 pb-3.5 gap-2 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:'none'] [scrollbar-width:'none']">
               {[
                 { id: 'meu-dia', icon: Sun, label: 'Meu Dia' },
                 { id: 'todas', icon: CheckSquare, label: 'Todas' },
                 { id: 'importante', icon: Star, label: 'Urgentes' },
                 { id: 'rotinas', icon: Repeat, label: 'Rotinas' },
                 { id: 'concluidas', icon: CheckCircle2, label: 'Concluídas' }
-              ].map(list => (
-                <button key={list.id} onClick={() => setSmartList(list.id as typeof smartList)} className={`px-4 py-2.5 rounded-full text-[12px] font-semibold whitespace-nowrap transition-transform active:scale-95 shadow-sm flex items-center space-x-2 ${smartList === list.id ? 'bg-brand-panel text-white' : 'border border-[var(--border-input)] opacity-70 hover:opacity-100'}`} style={smartList !== list.id ? { backgroundColor: 'var(--bg-card)' } : {}}>
-                  <list.icon className="w-4 h-4" />
-                  <span>{list.label}</span>
-                </button>
-              ))}
+              ].map(list => {
+                const active = smartList === list.id;
+                return (
+                  <button key={list.id} type="button" onClick={() => setSmartList(list.id as typeof smartList)} className="px-3.5 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-colors border flex items-center gap-1.5 cursor-pointer" style={active ? navActiveItemStyle : { backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-input)', color: 'var(--text-muted)' }}>
+                    <list.icon className="w-3.5 h-3.5" />
+                    <span>{list.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
 
-        <div className="hidden lg:flex flex-col w-[280px] xl:w-[320px] flex-shrink-0" style={glassSidebarStyle}>
-          <div className="p-6 md:p-8 space-y-6 flex-1 overflow-y-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:'none'] [scrollbar-width:'none']">
-            <div className="space-y-3 pb-4 border-b" style={{ borderColor: 'var(--border-input)' }}>
-              <div>
-                <h3 className="font-semibold text-base tracking-tight">Tarefas & Rotinas</h3>
-                <p className="text-xs font-medium uppercase tracking-widest text-brand-panel mt-1">Setor {currentUser.setor}</p>
-              </div>
-              <div className="flex items-center space-x-3 p-3 rounded-2xl border" style={glassItemStyle}>
-                <div className="w-9 h-9 rounded-xl bg-brand-panel text-white font-semibold flex items-center justify-center text-[12px] flex-shrink-0 shadow-sm">{getInitials(currentUser.nome)}</div>
-                <div className="flex flex-col overflow-hidden"><span className="truncate w-full text-xs font-semibold leading-tight">{currentUser.nome}</span><span className="text-xs font-medium opacity-75 uppercase tracking-wider">{currentUser.cargo}</span></div>
+        <aside className="hidden lg:flex flex-col w-[256px] xl:w-[272px] flex-shrink-0" style={glassSidebarStyle}>
+          <div className="p-4 space-y-4 flex-1 overflow-y-auto custom-scrollbar">
+            <div className="flex items-center gap-2.5 pb-3.5 border-b" style={{ borderColor: 'var(--border-input)' }}>
+              <span className="task-brand-icon">
+                <CheckSquare className="w-[18px] h-[18px]" />
+              </span>
+              <div className="min-w-0">
+                <h3 className="font-bold text-[14.5px] tracking-tight truncate">Tarefas &amp; Rotinas</h3>
+                <p className="text-[11px] font-medium truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>Setor {currentUser.setor}</p>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 p-1.5 rounded-xl border shadow-sm" style={glassItemStyle}>
-              <button onClick={() => { setViewMode('minha'); setSelectedTaskId(null); }} className={`py-2.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${viewMode === 'minha' ? 'bg-brand-panel text-white shadow-sm' : 'opacity-75 hover:opacity-100'}`}>Minha Fila</button>
-              <button onClick={() => { setViewMode('delegadas'); setSelectedTaskId(null); }} className={`py-2.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center justify-center space-x-1.5 ${viewMode === 'delegadas' ? 'bg-brand-panel text-white shadow-sm' : 'opacity-75 hover:opacity-100'}`}>
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-[10px] border" style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-input)' }}>
+              <button
+                type="button"
+                onClick={() => { setViewMode('minha'); setSelectedTaskId(null); }}
+                className={`py-2 rounded-[8px] text-xs font-semibold transition-all cursor-pointer ${viewMode === 'minha' ? 'shadow-sm' : 'hover:text-[var(--text-main)]'}`}
+                style={viewMode === 'minha' ? { backgroundColor: 'var(--bg-card)', color: 'var(--tab-active)' } : { color: 'var(--text-muted)' }}
+              >
+                Minha Fila
+              </button>
+              <button
+                type="button"
+                onClick={() => { setViewMode('delegadas'); setSelectedTaskId(null); }}
+                className={`py-2 rounded-[8px] text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${viewMode === 'delegadas' ? 'shadow-sm' : 'hover:text-[var(--text-main)]'}`}
+                style={viewMode === 'delegadas' ? { backgroundColor: 'var(--bg-card)', color: 'var(--tab-active)' } : { color: 'var(--text-muted)' }}
+              >
                 <span>Delegadas</span>
-                {delegatedCount > 0 && <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${viewMode === 'delegadas' ? 'bg-white/20 text-white' : 'bg-brand-panel/10 text-brand-panel'}`}>{delegatedCount}</span>}
+                {delegatedCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--tab-active)' }}>
+                    {delegatedCount}
+                  </span>
+                )}
               </button>
             </div>
 
-            <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-widest opacity-70 px-2 mb-2">Filtros Inteligentes</p>
-              <button onClick={() => { setSelectedTaskId(null); setSmartList('meu-dia'); }} className={`w-full flex items-center justify-between px-4 py-3 rounded-xl text-xs font-medium transition-all cursor-pointer ${smartList === 'meu-dia' ? 'bg-brand-panel text-white shadow-sm' : 'hover:bg-black/5 dark:hover:bg-white/5 opacity-75'}`}>
-                <div className="flex items-center space-x-3"><Sun className={`w-4 h-4 ${smartList === 'meu-dia' ? 'text-white' : 'text-[var(--warning)]'}`} /><span>Meu Dia</span></div>
-                <span className="text-xs font-semibold">{visibleTasks.filter(t => t.myDay && t.status !== 'concluida').length}</span>
-              </button>
-              <button onClick={() => { setSelectedTaskId(null); setSmartList('todas'); }} className={`w-full flex items-center justify-between px-4 py-3 rounded-xl text-xs font-medium transition-all cursor-pointer ${smartList === 'todas' ? 'bg-brand-panel text-white shadow-sm' : 'hover:bg-black/5 dark:hover:bg-white/5 opacity-75'}`}>
-                <div className="flex items-center space-x-3"><CheckSquare className="w-4 h-4" /><span>Todas em Aberto</span></div>
-                <span className="text-xs font-semibold">{visibleTasks.filter(t => t.status !== 'concluida').length}</span>
-              </button>
-              <button onClick={() => { setSelectedTaskId(null); setSmartList('importante'); }} className={`w-full flex items-center justify-between px-4 py-3 rounded-xl text-xs font-medium transition-all cursor-pointer ${smartList === 'importante' ? 'bg-brand-panel text-white shadow-sm' : 'hover:bg-black/5 dark:hover:bg-white/5 opacity-75'}`}>
-                <div className="flex items-center space-x-3"><Star className={`w-4 h-4 ${smartList === 'importante' ? 'text-white' : 'text-amber-400'}`} /><span>Urgentes & VIPs</span></div>
-                <span className="text-xs font-semibold">{visibleTasks.filter(t => (t.important || t.priority === 'Urgente') && t.status !== 'concluida').length}</span>
-              </button>
-              <button onClick={() => { setSelectedTaskId(null); setSmartList('rotinas'); }} className={`w-full flex items-center justify-between px-4 py-3 rounded-xl text-xs font-medium transition-all cursor-pointer ${smartList === 'rotinas' ? 'bg-brand-panel text-white shadow-sm' : 'hover:bg-black/5 dark:hover:bg-white/5 opacity-75'}`}>
-                <div className="flex items-center space-x-3"><Repeat className={`w-4 h-4 ${smartList === 'rotinas' ? 'text-white' : 'text-brand-panel'}`} /><span>Rotinas do Setor</span></div>
-                <span className="text-xs font-semibold">{visibleTasks.filter(t => t.isRoutine && t.status !== 'concluida').length}</span>
-              </button>
-              <button onClick={() => { setSelectedTaskId(null); setSmartList('concluidas'); }} className={`w-full flex items-center justify-between px-4 py-3 rounded-xl text-xs font-medium transition-all cursor-pointer ${smartList === 'concluidas' ? 'bg-brand-panel text-white shadow-sm' : 'hover:bg-black/5 dark:hover:bg-white/5 opacity-75'}`}>
-                <div className="flex items-center space-x-3"><CheckCircle2 className={`w-4 h-4 ${smartList === 'concluidas' ? 'text-white' : 'text-[var(--success)]'}`} /><span>Concluídas</span></div>
-                <span className="text-xs font-semibold">{visibleTasks.filter(t => t.status === 'concluida').length}</span>
-              </button>
+            <div className="space-y-1">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.1em] px-2.5 pb-1" style={{ color: 'var(--text-muted)' }}>
+                Filtros Inteligentes
+              </p>
+              {(
+                [
+                  { id: 'meu-dia', icon: Sun, label: 'Meu Dia', iconColor: 'var(--warning)', count: visibleTasks.filter(t => t.myDay && t.status !== 'concluida').length },
+                  { id: 'todas', icon: CheckSquare, label: 'Todas em Aberto', iconColor: 'var(--tab-active)', count: visibleTasks.filter(t => t.status !== 'concluida').length },
+                  { id: 'importante', icon: Star, label: 'Urgentes & VIPs', iconColor: '#f59e0b', count: visibleTasks.filter(t => (t.important || t.priority === 'Urgente') && t.status !== 'concluida').length },
+                  { id: 'rotinas', icon: Repeat, label: 'Rotinas do Setor', iconColor: 'var(--tab-active)', count: visibleTasks.filter(t => t.isRoutine && t.status !== 'concluida').length },
+                  { id: 'concluidas', icon: CheckCircle2, label: 'Concluídas', iconColor: 'var(--success)', count: visibleTasks.filter(t => t.status === 'concluida').length },
+                ] as const
+              ).map(item => {
+                const active = smartList === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => { setSelectedTaskId(null); setSmartList(item.id); }}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-[10px] text-[13px] border transition-colors cursor-pointer ${
+                      active ? 'font-semibold' : 'font-medium border-transparent hover:bg-[var(--surface-hover)]'
+                    }`}
+                    style={active ? navActiveItemStyle : { color: 'var(--text-muted)' }}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <item.icon className="w-4 h-4 flex-shrink-0" style={{ color: active ? 'var(--tab-active)' : item.iconColor }} />
+                      <span className="truncate" style={active ? { color: 'var(--text-main)' } : undefined}>{item.label}</span>
+                    </div>
+                    <span
+                      className="text-[11px] font-semibold px-2 py-0.5 rounded-full tabular-nums"
+                      style={
+                        active
+                          ? { backgroundColor: 'var(--bg-card)', color: 'var(--tab-active)' }
+                          : { backgroundColor: 'var(--bg-input)', color: 'var(--text-muted)' }
+                      }
+                    >
+                      {item.count}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
-        </div>
+        </aside>
 
         {/* ==========================================================
             COLUNA 2: LISTA DE TAREFAS
             ========================================================== */}
         <div ref={listRef} aria-label="Lista de tarefas" className={`${selectedTaskId ? 'hidden' : 'flex'} task-queue flex-col min-h-0 min-w-0 h-full flex-1 overflow-hidden`} style={{ borderColor: 'var(--border-input)' }}>
 
-          <div className="p-4 md:p-6 border-b flex flex-col sm:flex-row items-center justify-between gap-3 flex-shrink-0" style={{ borderColor: 'var(--border-input)', backgroundColor: 'var(--bg-card)' }}>
+          <div className="px-4 md:px-6 py-3.5 border-b flex flex-col sm:flex-row items-center justify-between gap-2.5 flex-shrink-0" style={{ borderColor: 'var(--border-input)', backgroundColor: 'var(--bg-card)' }}>
             <div className="relative w-full sm:flex-1">
-              <Search className="w-4 h-4 md:w-5 md:h-5 absolute left-3.5 top-1/2 -translate-y-1/2 opacity-70" />
-              <input aria-label="Pesquisar tarefas" type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Pesquisar tarefas..." className="w-full pl-10 pr-4 py-3.5 rounded-2xl border text-sm font-medium outline-none focus:border-brand-panel transition-colors" style={solidInputStyle} />
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: 'var(--text-muted)' }} />
+              <input aria-label="Pesquisar tarefas" type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Pesquisar tarefas por título, categoria ou responsável..." className="w-full pl-9 pr-3.5 py-2.5 min-h-[40px] rounded-[10px] border text-sm font-medium outline-none focus:border-brand-panel transition-colors" style={solidInputStyle} />
             </div>
 
             {viewMode === 'delegadas' && delegatedPeopleList.length > 0 && (
-              <select value={delegatedFilterPerson} onChange={(e) => setDelegatedFilterPerson(e.target.value)} className="w-full sm:w-auto px-4 py-3.5 rounded-2xl border text-sm font-medium outline-none cursor-pointer focus:border-brand-panel" style={solidInputStyle}>
+              <select value={delegatedFilterPerson} onChange={(e) => setDelegatedFilterPerson(e.target.value)} className="w-full sm:w-auto px-3.5 py-2.5 min-h-[40px] rounded-[10px] border text-xs font-semibold outline-none cursor-pointer focus:border-brand-panel" style={solidInputStyle}>
                 <option value="todos">Toda a Equipe</option>
                 {delegatedPeopleList.map(name => <option key={name} value={name}>{name}</option>)}
               </select>
             )}
 
-            <button onClick={openCreateModal} className="w-full sm:w-auto p-3.5 px-5 rounded-2xl bg-brand-panel text-white shadow-sm hover:opacity-95 transition-all flex items-center justify-center space-x-2 cursor-pointer flex-shrink-0 active:scale-95">
-              <Plus className="w-5 h-5" />
-              <span className={`${selectedTaskId ? 'hidden' : 'inline'} font-semibold text-sm`}>Nova Tarefa</span>
+            <button type="button" onClick={openCreateModal} className="w-full sm:w-auto px-4 py-2.5 min-h-[40px] rounded-[10px] text-white hover:brightness-105 transition-all flex items-center justify-center gap-2 cursor-pointer flex-shrink-0 active:scale-[0.98]" style={primaryActionStyle}>
+              <Plus className="w-4 h-4" />
+              <span className={`${selectedTaskId ? 'hidden' : 'inline'} font-semibold text-[13px]`}>Nova Tarefa</span>
             </button>
           </div>
 
           {smartList !== 'concluidas' && (
-            <div role="group" aria-label="Filtrar tarefas por status" className="px-4 md:px-6 py-3 border-b flex flex-wrap gap-2 flex-shrink-0" style={{ borderColor: 'var(--border-input)' }}>
-              {TASK_STATUS_FILTERS.map(filter => (
-                <button key={filter.value} type="button" aria-pressed={statusFilter === filter.value}
-                  onClick={() => setStatusFilter(filter.value)}
-                  className={`min-h-10 px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tab-active)] ${statusFilter === filter.value ? 'bg-brand-panel text-white border-transparent' : 'border-[var(--border-input)] hover:bg-[var(--bg-input)]'}`}>
-                  {filter.label}
-                  <span aria-hidden="true" className="ml-2 opacity-75">{filter.value === 'todos' ? smartListTasks.length : smartListTasks.filter(task => task.status === filter.value).length}</span>
-                </button>
-              ))}
+            <div role="group" aria-label="Filtrar tarefas por status" className="px-4 md:px-6 py-2.5 border-b flex flex-wrap items-center gap-1.5 flex-shrink-0" style={{ borderColor: 'var(--border-input)', backgroundColor: 'var(--bg-page)' }}>
+              {TASK_STATUS_FILTERS.map(filter => {
+                const active = statusFilter === filter.value;
+                const count = filter.value === 'todos' ? smartListTasks.length : smartListTasks.filter(task => task.status === filter.value).length;
+                return (
+                  <button
+                    key={filter.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setStatusFilter(filter.value)}
+                    className={`min-h-[34px] px-3 py-1.5 rounded-[9px] border text-xs font-semibold cursor-pointer transition-colors inline-flex items-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tab-active)] ${
+                      active ? '' : 'hover:bg-[var(--surface-hover)]'
+                    }`}
+                    style={
+                      active
+                        ? navActiveItemStyle
+                        : { backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-input)', color: 'var(--text-muted)' }
+                    }
+                  >
+                    <span>{filter.label}</span>
+                    <span
+                      aria-hidden="true"
+                      className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums"
+                      style={
+                        active
+                          ? { backgroundColor: 'var(--bg-card)', color: 'var(--tab-active)' }
+                          : { backgroundColor: 'var(--bg-input)', color: 'var(--text-muted)' }
+                      }
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           )}
 
-          <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-3 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:'none'] [scrollbar-width:'none']">
+          <div className="flex-1 overflow-y-auto p-4 md:p-5 space-y-2.5 custom-scrollbar" style={{ backgroundColor: 'var(--bg-page)' }}>
             {filteredTasks.map(task => {
               const isSelected = selectedTask?.id === task.id;
               const isDone = task.status === 'concluida';
               const isBlocked = task.status === 'bloqueado';
               const overdue = isTaskOverdue(task.dueDate, task.dueTime, task.status);
-              const catColor = taskCategories.find(c => c.nome === task.category)?.cor || '#3B82F6';
+              const catColor = taskCategories.find(c => c.nome === task.category)?.cor || '#2563eb';
+              const completedSteps = task.steps.filter(s => s.done).length;
 
               return (
-                <div role="button" tabIndex={0} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.currentTarget.click(); } }} key={task.id} data-task-id={task.id} onClick={() => openTask(task.id)} className={`p-5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${isSelected ? 'shadow-sm scale-[1.01]' : 'hover:brightness-95 shadow-sm'}`} style={{ backgroundColor: isSelected ? 'var(--bg-input)' : 'var(--bg-card)', borderColor: overdue ? 'rgba(239, 68, 68, 0.5)' : isBlocked ? 'rgba(245, 158, 11, 0.4)' : isSelected ? 'var(--tab-active)' : 'var(--border-input)' }}>
-                  <div className="flex items-start space-x-4 overflow-hidden w-full">
-                    <button aria-label={isDone ? 'Reabrir tarefa' : 'Concluir tarefa'} type="button" onClick={(e) => changeTaskStatus(task.id, isDone ? 'pendente' : 'concluida', e)} className={`mt-1 w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-colors ${isDone ? 'bg-emerald-500 border-emerald-500 text-white shadow-sm' : 'border-gray-400 hover:border-brand-panel bg-white/50'}`}>{isDone && <CheckCircle2 className="w-4 h-4" />}</button>
-                    <div className="overflow-hidden flex-1">
-                      <div className="flex flex-wrap items-center gap-2 mb-2">
-                        {task.status === 'pendente' && <span className="px-2 py-0.5 rounded-lg border border-[var(--border-input)] text-[var(--text-muted)] text-xs font-semibold">Aguardando</span>}
-                        {task.status === 'andamento' && <span className="px-2 py-0.5 rounded-lg bg-emerald-500/10 text-[var(--success)] text-xs font-semibold border border-emerald-500/20">Em andamento</span>}
-                        {task.priority === 'Urgente' && !isDone && <span className="px-2 py-0.5 rounded-lg bg-red-500/10 text-[var(--error-text)] text-xs md:text-xs font-semibold uppercase flex items-center flex-shrink-0 shadow-sm"><Flame className="w-3 h-3 mr-1" /> Urgente</span>}
-                        {isBlocked && !isDone && <span className="px-2 py-0.5 rounded-lg bg-amber-500/10 text-[var(--warning)] text-xs md:text-xs font-semibold uppercase flex items-center flex-shrink-0 shadow-sm"><AlertTriangle className="w-3 h-3 mr-1" /> Bloqueada</span>}
-                        {overdue && <span className="px-2 py-0.5 rounded-lg bg-red-500 text-white text-xs md:text-xs font-semibold uppercase flex-shrink-0 shadow-sm">Atrasada</span>}
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.currentTarget.click(); } }}
+                  key={task.id}
+                  data-task-id={task.id}
+                  onClick={() => openTask(task.id)}
+                  className="task-row-card group px-4 py-3.5 rounded-[12px] border transition-all cursor-pointer flex items-center justify-between gap-3"
+                  data-overdue={overdue || undefined}
+                  data-blocked={(isBlocked && !isDone) || undefined}
+                  data-selected={isSelected || undefined}
+                >
+                  <div className="flex items-start gap-3.5 overflow-hidden flex-1 min-w-0">
+                    <button
+                      aria-label={isDone ? 'Reabrir tarefa' : 'Concluir tarefa'}
+                      type="button"
+                      onClick={(e) => changeTaskStatus(task.id, isDone ? 'pendente' : 'concluida', e)}
+                      className={`mt-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-colors cursor-pointer ${
+                        isDone ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-slate-300 dark:border-slate-600 hover:border-[var(--tab-active)]'
+                      }`}
+                    >
+                      {isDone && <CheckCircle2 className="w-3.5 h-3.5" />}
+                    </button>
+                    <div className="overflow-hidden flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                        {task.status === 'pendente' && (
+                          <span className="task-pill" data-tone="neutral">Aguardando</span>
+                        )}
+                        {task.status === 'andamento' && (
+                          <span className="task-pill" data-tone="progress">Em andamento</span>
+                        )}
+                        {task.status === 'concluida' && (
+                          <span className="task-pill" data-tone="done">Concluída</span>
+                        )}
+                        {isBlocked && !isDone && (
+                          <span className="task-pill" data-tone="warn"><AlertTriangle className="w-3 h-3" />Bloqueada</span>
+                        )}
+                        {task.priority === 'Urgente' && !isDone && (
+                          <span className="task-pill" data-tone="urgent"><Flame className="w-3 h-3" />Urgente</span>
+                        )}
+                        {overdue && (
+                          <span className="task-pill" data-tone="danger">Atrasada</span>
+                        )}
                       </div>
 
-                      <p className={`text-[14px] md:text-[15px] font-semibold leading-snug break-words whitespace-normal ${isDone ? 'line-through opacity-45' : ''}`}>{task.title}</p>
+                      <p className={`text-[14.5px] font-semibold leading-snug break-words whitespace-normal tracking-[-0.01em] ${isDone ? 'line-through opacity-50' : ''}`}>
+                        {task.title}
+                      </p>
 
-                      <div className="flex flex-wrap items-center gap-2 mt-2 text-xs md:text-xs opacity-75 font-medium">
-                        <span className="text-brand-panel">{viewMode === 'delegadas' ? `Para: ${task.assignee}` : `De: ${task.assignedBy}`}</span>
-                        <span>•</span>
-                        <span className="flex items-center" style={{ color: catColor }}><div className="w-1.5 h-1.5 rounded-full mr-1.5" style={{ backgroundColor: catColor }}></div>{task.category}</span>
-                        <span>•</span>
-                        <span className={overdue ? 'text-[var(--error-text)]' : ''}>📅 {task.dueDate}</span>
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                        <span className="font-medium" style={{ color: 'var(--text-main)' }}>
+                          {viewMode === 'delegadas' ? `Para: ${task.assignee}` : `De: ${task.assignedBy}`}
+                        </span>
+                        <span aria-hidden="true" className="opacity-40">·</span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: catColor }} />
+                          <span>{task.category}</span>
+                        </span>
+                        <span aria-hidden="true" className="opacity-40">·</span>
+                        <span className={`inline-flex items-center gap-1 tabular-nums ${overdue ? 'font-semibold text-[var(--error-text)]' : ''}`}>
+                          <Calendar className="w-3.5 h-3.5 flex-shrink-0" />
+                          <span>{task.dueDate}{task.dueTime ? ` · ${task.dueTime.slice(0, 5)}` : ''}</span>
+                        </span>
+                        {task.steps.length > 0 && (
+                          <>
+                            <span aria-hidden="true" className="opacity-40">·</span>
+                            <span className="inline-flex items-center gap-1 tabular-nums">
+                              <ListChecks className="w-3.5 h-3.5 flex-shrink-0" />
+                              <span>{completedSteps}/{task.steps.length}</span>
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center space-x-2 flex-shrink-0">
-                    <button aria-label="Marcar como importante" type="button" onClick={(e) => toggleTaskFlag(task.id, 'important', e)} className="p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer transition-colors"><Star className={`w-5 h-5 ${task.important ? 'fill-amber-400 text-amber-400 drop-shadow-sm' : 'opacity-30'}`} /></button>
+                  <div className="flex items-center gap-1 flex-shrink-0">
+                    <button
+                      aria-label="Marcar como importante"
+                      type="button"
+                      onClick={(e) => toggleTaskFlag(task.id, 'important', e)}
+                      className="p-2 rounded-[9px] hover:bg-[var(--surface-hover)] cursor-pointer transition-colors"
+                    >
+                      <Star className={`w-4 h-4 ${task.important ? 'fill-amber-400 text-amber-400' : 'opacity-35 hover:opacity-70'}`} />
+                    </button>
                   </div>
                 </div>
               );
             })}
             {filteredTasks.length === 0 && (
-              <div className="h-full min-h-[300px] flex flex-col items-center justify-center text-center opacity-70 space-y-4">
-                <CheckCircle2 className="w-12 h-12 stroke-1" />
-                <p className="text-sm font-medium">{smartList !== 'concluidas' && statusFilter !== 'todos' ? 'Nenhuma tarefa com esse status nesta lista.' : 'Tudo limpo nesta lista.'}</p>
+              <div className="h-full min-h-[300px] flex flex-col items-center justify-center text-center space-y-3 rounded-[14px] border border-dashed p-8" style={{ borderColor: 'var(--border-input)', backgroundColor: 'var(--bg-card)', color: 'var(--text-muted)' }}>
+                <CheckCircle2 className="w-10 h-10 stroke-[1.5] opacity-60" style={{ color: 'var(--tab-active)' }} />
+                <p className="text-sm font-semibold" style={{ color: 'var(--text-main)' }}>
+                  {smartList !== 'concluidas' && statusFilter !== 'todos' ? 'Nenhuma tarefa com esse status nesta lista.' : 'Tudo limpo nesta lista.'}
+                </p>
                 {smartList !== 'concluidas' && statusFilter !== 'todos' && <Button variant="secondary" onClick={() => setStatusFilter('todos')}>Mostrar todos os status</Button>}
               </div>
             )}
@@ -899,79 +1024,79 @@ export default function TarefasPage() {
 
       {/* Modal em portal: fora do stacking context do dashboard e acima do header. */}
       {isCreateModalOpen && <ModalShell open description={<><span className="text-xs font-semibold uppercase tracking-widest text-brand-panel">Novo Registro</span></>} size="lg" title={<>Nova Demanda ({currentUser?.setor})</>} onClose={() => !isSaving && setIsCreateModalOpen(false)} busy={isSaving || dialogAction.pending}  footer={<div className="flex flex-shrink-0 flex-col justify-end gap-3 border-t px-5 py-4 sm:flex-row sm:px-8" style={{ borderColor: 'var(--border-input)', backgroundColor: 'var(--bg-input)' }}>
-              <button type="button" disabled={isSaving} onClick={discardCreateDraft} className="w-full rounded-xl border px-6 py-3 text-sm font-semibold transition-colors hover:bg-black/5 disabled:opacity-70 dark:hover:bg-white/5 sm:w-auto" style={{ borderColor: 'var(--border-input)' }}>Cancelar</button>
-              <button type="submit" form="form-criar-demanda" disabled={isSaving} className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-panel px-7 py-3 text-sm font-semibold text-white shadow-sm transition-transform hover:opacity-90 active:scale-95 disabled:opacity-70 sm:w-auto">
+              <button type="button" disabled={isSaving} onClick={discardCreateDraft} className="w-full rounded-[10px] border px-5 py-2.5 text-sm font-semibold transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-70 sm:w-auto cursor-pointer" style={{ borderColor: 'var(--border-input)' }}>Cancelar</button>
+              <button type="submit" form="form-criar-demanda" disabled={isSaving} className="flex w-full items-center justify-center gap-2 rounded-[10px] px-6 py-2.5 text-sm font-semibold text-white transition-all hover:brightness-105 active:scale-[0.98] disabled:opacity-70 sm:w-auto cursor-pointer" style={primaryActionStyle}>
                 {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
                 <span>{isSaving ? 'Agendando...' : 'Salvar Tarefa'}</span>
               </button>
             </div>}>
-<form id="form-criar-demanda" onSubmit={event => { event.preventDefault(); void dialogAction.run(() => handleCreateTask(event)); }} className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain p-5 custom-scrollbar sm:p-8">
+<form id="form-criar-demanda" onSubmit={event => { event.preventDefault(); void dialogAction.run(() => handleCreateTask(event)); }} className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-5 custom-scrollbar sm:p-7">
               <div>
-                <label htmlFor="field-1" className="text-xs font-semibold uppercase tracking-widest opacity-75 block mb-2">Título da Demanda *</label>
-                <input id="field-1" type="text" required value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Ex: Verificar servidor X..." className="w-full px-4 py-3.5 rounded-2xl border text-sm font-medium outline-none focus:border-brand-panel transition-colors" style={solidInputStyle} />
+                <label htmlFor="field-1" className="text-xs font-semibold block mb-1.5">Título da Demanda *</label>
+                <input id="field-1" type="text" required value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Ex: Verificar servidor X..." className="w-full px-3.5 py-2.5 rounded-[10px] border text-sm font-medium outline-none focus:border-brand-panel transition-colors" style={solidInputStyle} />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="field-2" className="text-xs font-semibold uppercase tracking-widest opacity-75 block mb-2">Categoria</label>
-                  <select id="field-2" value={newCategory} onChange={(e) => setNewCategory(e.target.value)} className="w-full px-4 py-3.5 rounded-2xl border text-sm font-medium outline-none cursor-pointer focus:border-brand-panel transition-colors" style={solidInputStyle}>
+                  <label htmlFor="field-2" className="text-xs font-semibold block mb-1.5">Categoria</label>
+                  <select id="field-2" value={newCategory} onChange={(e) => setNewCategory(e.target.value)} className="w-full px-3.5 py-2.5 rounded-[10px] border text-sm font-medium outline-none cursor-pointer focus:border-brand-panel transition-colors" style={solidInputStyle}>
                     {taskCategories.map(cat => <option key={cat.id} value={cat.nome}>{cat.nome}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="field-3" className="text-xs font-semibold uppercase tracking-widest opacity-75 block mb-2">Prioridade</label>
-                  <select id="field-3" value={newPriority} onChange={e => setNewPriority(e.target.value as 'Normal' | 'Urgente')} className="w-full px-4 py-3.5 rounded-2xl border text-sm font-medium outline-none cursor-pointer focus:border-brand-panel transition-colors" style={solidInputStyle}>
-                    <option value="Normal">Normal</option><option value="Urgente">🔥 Urgente</option>
+                  <label htmlFor="field-3" className="text-xs font-semibold block mb-1.5">Prioridade</label>
+                  <select id="field-3" value={newPriority} onChange={e => setNewPriority(e.target.value as 'Normal' | 'Urgente')} className="w-full px-3.5 py-2.5 rounded-[10px] border text-sm font-medium outline-none cursor-pointer focus:border-brand-panel transition-colors" style={solidInputStyle}>
+                    <option value="Normal">Normal</option><option value="Urgente">Urgente</option>
                   </select>
                 </div>
               </div>
 
               <div>
-                <label htmlFor="field-4" className="text-xs font-semibold uppercase tracking-widest opacity-75 block mb-2">Observações (opcional)</label>
-                <textarea id="field-4" rows={3} value={newDesc} onChange={(e) => setNewDesc(e.target.value)} placeholder="Contexto técnico ou orientações..." className="w-full px-4 py-3.5 rounded-2xl border text-sm outline-none resize-none font-medium focus:border-brand-panel transition-colors" style={solidInputStyle} />
+                <label htmlFor="field-4" className="text-xs font-semibold block mb-1.5">Observações (opcional)</label>
+                <textarea id="field-4" rows={3} value={newDesc} onChange={(e) => setNewDesc(e.target.value)} placeholder="Contexto técnico ou orientações..." className="w-full px-3.5 py-2.5 rounded-[10px] border text-sm outline-none resize-none font-medium focus:border-brand-panel transition-colors" style={solidInputStyle} />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label htmlFor="field-5" className="text-xs font-semibold uppercase tracking-widest opacity-75 block mb-2">Responsável</label>
-                  <select id="field-5" value={newAssignee} onChange={(e) => setNewAssignee(e.target.value)} className="w-full px-3 py-3 rounded-2xl border text-[12px] font-medium text-brand-panel outline-none cursor-pointer focus:border-brand-panel transition-colors" style={solidInputStyle}>
+                  <label htmlFor="field-5" className="text-xs font-semibold block mb-1.5">Responsável</label>
+                  <select id="field-5" value={newAssignee} onChange={(e) => setNewAssignee(e.target.value)} className="w-full px-3 py-2.5 rounded-[10px] border text-xs font-semibold text-brand-panel outline-none cursor-pointer focus:border-brand-panel transition-colors" style={solidInputStyle}>
                     {allowedAssignees.map(a => ( <option key={a.value} value={a.value}>{a.label}</option> ))}
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="field-6" className="text-xs font-semibold uppercase tracking-widest opacity-75 block mb-2">Data Limite</label>
-                  <input id="field-6" type="date" value={newDate} onChange={(e) => setNewDate(e.target.value)} className="w-full px-3 py-3 rounded-2xl border text-[12px] font-medium outline-none cursor-pointer focus:border-brand-panel transition-colors" style={solidInputStyle} />
+                  <label htmlFor="field-6" className="text-xs font-semibold block mb-1.5">Data Limite</label>
+                  <input id="field-6" type="date" value={newDate} onChange={(e) => setNewDate(e.target.value)} className="w-full px-3 py-2.5 rounded-[10px] border text-xs font-medium outline-none cursor-pointer focus:border-brand-panel transition-colors" style={solidInputStyle} />
                 </div>
                 <div>
-                  <label htmlFor="field-7" className="text-xs font-semibold uppercase tracking-widest opacity-75 block mb-2">Horário</label>
-                  <input id="field-7" type="time" value={newTime} onChange={(e) => setNewTime(e.target.value)} className="w-full px-3 py-3 rounded-2xl border text-[12px] font-medium outline-none focus:border-brand-panel transition-colors" style={solidInputStyle} />
+                  <label htmlFor="field-7" className="text-xs font-semibold block mb-1.5">Horário</label>
+                  <input id="field-7" type="time" value={newTime} onChange={(e) => setNewTime(e.target.value)} className="w-full px-3 py-2.5 rounded-[10px] border text-xs font-medium outline-none focus:border-brand-panel transition-colors" style={solidInputStyle} />
                 </div>
               </div>
 
-              <label className="flex items-center justify-between p-4 rounded-2xl border cursor-pointer transition-colors hover:bg-black/5 dark:hover:bg-white/5" style={solidInputStyle}>
-                <div className="flex items-center space-x-3"><Repeat className="w-5 h-5 text-brand-panel" /><div><span className="text-sm font-medium block">Classificar como Rotina</span><span className="text-xs opacity-75 font-semibold mt-0.5">Visível no filtro inteligente de Rotinas.</span></div></div>
-                <input type="checkbox" checked={newIsRoutine} onChange={(e) => setNewIsRoutine(e.target.checked)} className="w-5 h-5 rounded border-gray-300 accent-brand-panel cursor-pointer shadow-sm" />
+              <label className="flex items-center justify-between p-3.5 rounded-[12px] border cursor-pointer transition-colors hover:bg-[var(--surface-hover)]" style={solidInputStyle}>
+                <div className="flex items-center gap-3"><Repeat className="w-4 h-4 text-brand-panel" /><div><span className="text-sm font-semibold block">Classificar como Rotina</span><span className="text-xs block mt-0.5" style={{ color: 'var(--text-muted)' }}>Visível no filtro inteligente de Rotinas.</span></div></div>
+                <input type="checkbox" checked={newIsRoutine} onChange={(e) => setNewIsRoutine(e.target.checked)} className="w-4 h-4 rounded border-gray-300 accent-brand-panel cursor-pointer" />
               </label>
 
-              <div className="space-y-4 pt-4 border-t" style={{ borderColor: 'var(--border-input)' }}>
-                <label className="text-xs font-semibold uppercase tracking-widest opacity-75 block">Checklist Inicial ({newSteps.length})</label>
+              <div className="space-y-3 pt-4 border-t" style={{ borderColor: 'var(--border-input)' }}>
+                <label className="text-xs font-semibold block">Checklist Inicial ({newSteps.length})</label>
                 {newSteps.length > 0 && (
                   <div className="space-y-2 max-h-40 overflow-y-auto custom-scrollbar">
                     {newSteps.map((st, i) => (
-                      <div key={i} className="px-4 py-3 rounded-2xl border flex justify-between items-start shadow-sm" style={solidInputStyle}>
+                      <div key={i} className="px-3.5 py-2.5 rounded-[10px] border flex justify-between items-start" style={solidInputStyle}>
                         <div className="flex flex-col">
-                          <span className="text-[12px] font-medium">{i + 1}. {st.text}</span>
-                          {st.note && <span className="text-xs opacity-75 truncate max-w-[220px] mt-1 font-medium">{st.note}</span>}
+                          <span className="text-xs font-semibold">{i + 1}. {st.text}</span>
+                          {st.note && <span className="text-xs truncate max-w-[240px] mt-0.5" style={{ color: 'var(--text-muted)' }}>{st.note}</span>}
                         </div>
                         <button aria-label="Fechar" type="button" onClick={() => setNewSteps(prev => prev.filter((_, idx) => idx !== i))} className="p-1 rounded-lg opacity-70 hover:opacity-100 hover:bg-red-500/10 text-[var(--error-text)] cursor-pointer transition-colors"><X className="w-4 h-4" /></button>
                       </div>
                     ))}
                   </div>
                 )}
-                <div className="p-4 border rounded-2xl space-y-3" style={solidInputStyle}>
-                  <input type="text" value={newStepText} onChange={(e) => setNewStepText(e.target.value)} placeholder="Título da etapa..." className="w-full px-4 py-3 rounded-xl border text-sm font-medium outline-none focus:border-brand-panel transition-colors" style={solidCardStyle} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); handleAddTempStep(); } }} />
-                  <textarea rows={1} value={newStepNote} onChange={(e) => setNewStepNote(e.target.value)} placeholder="Descrição (opcional)..." className="w-full px-4 py-3 rounded-xl border text-[12px] font-medium outline-none resize-none focus:border-brand-panel transition-colors" style={solidCardStyle} />
-                  <button type="button" onClick={handleAddTempStep} className="w-full py-3 rounded-xl bg-brand-panel text-white text-sm font-semibold cursor-pointer shadow-sm hover:opacity-90 active:scale-95 transition-transform">+ Adicionar ao Checklist</button>
+                <div className="p-3.5 border rounded-[12px] space-y-2.5" style={solidInputStyle}>
+                  <input type="text" value={newStepText} onChange={(e) => setNewStepText(e.target.value)} placeholder="Título da etapa..." className="w-full px-3.5 py-2.5 rounded-[10px] border text-sm font-medium outline-none focus:border-brand-panel transition-colors" style={solidCardStyle} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); handleAddTempStep(); } }} />
+                  <textarea rows={1} value={newStepNote} onChange={(e) => setNewStepNote(e.target.value)} placeholder="Descrição (opcional)..." className="w-full px-3.5 py-2.5 rounded-[10px] border text-xs font-medium outline-none resize-none focus:border-brand-panel transition-colors" style={solidCardStyle} />
+                  <button type="button" onClick={handleAddTempStep} className="w-full py-2.5 rounded-[10px] border text-xs font-semibold cursor-pointer transition-colors hover:brightness-105" style={navActiveItemStyle}>+ Adicionar ao Checklist</button>
                 </div>
               </div>
 

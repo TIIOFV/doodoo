@@ -15,11 +15,9 @@ import {
   MapPin,
   MessageSquare,
   RefreshCw,
-  Sparkles,
   StickyNote,
   TriangleAlert,
 } from 'lucide-react';
-import { DooDooWatermark, heroSurfaceStyle } from '../components/BrandMark';
 import { isTaskOverdue, taskDeadline } from '../lib/domain';
 import { formatPortalTime, portalDayKey, PORTAL_TIMEZONE, serverNowDate } from '../lib/serverClock';
 import { useOverviewData, type OverviewTask } from './useOverviewData';
@@ -123,21 +121,18 @@ export default function DashboardOverviewPage() {
 
   return (
     <div className="overview-workspace">
-      {/* DOO DOO WELCOME */}
-      <header className="overview-welcome" style={heroSurfaceStyle}>
-        <div className="overview-welcome-art" aria-hidden="true">
-          <DooDooWatermark className="w-full h-full" />
-        </div>
+      {/* EDITORIAL WORKSPACE HEADER */}
+      <header className="overview-welcome">
         <div className="overview-welcome-copy">
           <span className="overview-eyebrow">
-            <Sparkles size={13} />
-            SEU DIA NO DOO DOO · {profile?.setor || 'WORKSPACE'}
+            <span className="overview-status-dot" aria-hidden="true" />
+            {profile?.setor || 'Workspace'} · Resumo operacional
           </span>
           <h1>
             <span>Olá, {profile?.nome.split(' ')[0] || 'você'}</span>
             <span className="overview-greeting-dot">.</span>
           </h1>
-          <p>Suas prioridades, seus encontros e suas ideias em um só lugar.</p>
+          <p>Suas prioridades, compromissos e anotações organizados em um só lugar.</p>
         </div>
 
         <div className="overview-date">
@@ -168,46 +163,9 @@ export default function DashboardOverviewPage() {
         </div>
       )}
 
-      {/* AMBIENTES DE TRABALHO */}
-      {shortcuts.length > 0 && (
-        <section className="overview-block" aria-label="Ambientes do portal">
-          <div className="overview-block-label">
-            <span className="overview-accent-bar" aria-hidden="true" />
-            <span>AMBIENTES DO PORTAL</span>
-          </div>
-          <nav className="overview-shortcuts" aria-label="Acessos rápidos">
-            {shortcuts.map((s) => (
-              <Link href={s.href} key={s.key} className="overview-env-card" data-tone={s.tone}>
-                <div className="overview-env-top">
-                  <span className="overview-env-icon">
-                    <s.icon size={20} />
-                  </span>
-                  <span className="overview-env-arrow" aria-hidden="true">
-                    <ArrowRight size={14} />
-                  </span>
-                </div>
-                <div className="overview-env-body">
-                  <strong>{s.title}</strong>
-                  <span>{s.desc}</span>
-                </div>
-                <span className="overview-env-cta">
-                  {s.cta}
-                  <ArrowRight size={13} />
-                </span>
-                <s.icon className="overview-env-watermark" size={96} strokeWidth={1.35} aria-hidden="true" />
-              </Link>
-            ))}
-          </nav>
-        </section>
-      )}
-
       {/* INDICADORES DO DIA */}
       {(has('tarefas') || has('agenda')) && (
         <section className="overview-block" aria-label="Indicadores do dia">
-          <div className="overview-block-label">
-            <span className="overview-accent-bar" aria-hidden="true" />
-            <span>RESUMO DO DIA</span>
-          </div>
           <div className="overview-metrics">
             {has('tarefas') && (
               <>
@@ -274,6 +232,34 @@ export default function DashboardOverviewPage() {
               </Link>
             )}
           </div>
+        </section>
+      )}
+
+      {/* AMBIENTES DE TRABALHO */}
+      {shortcuts.length > 0 && (
+        <section className="overview-block" aria-label="Ambientes do portal">
+          <div className="overview-block-label">
+            <span className="overview-accent-bar" aria-hidden="true" />
+            <span>Ambientes do portal</span>
+          </div>
+          <nav className="overview-shortcuts" aria-label="Acessos rápidos">
+            {shortcuts.map((s) => (
+              <Link href={s.href} key={s.key} className="overview-env-card" data-tone={s.tone}>
+                <div className="overview-env-top">
+                  <span className="overview-env-icon">
+                    <s.icon size={18} />
+                  </span>
+                  <span className="overview-env-arrow" aria-hidden="true">
+                    <ArrowUpRight size={14} />
+                  </span>
+                </div>
+                <div className="overview-env-body">
+                  <strong>{s.title}</strong>
+                  <span>{s.desc}</span>
+                </div>
+              </Link>
+            ))}
+          </nav>
         </section>
       )}
 

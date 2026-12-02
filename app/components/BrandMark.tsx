@@ -3,12 +3,12 @@
 import { type CSSProperties } from 'react';
 import { DOO_DOO_FOLD, DOO_DOO_RIBBON } from '../lib/brand';
 
-export const HERO_BG_FALLBACK = 'linear-gradient(135deg, #0b1736 0%, #14285b 52%, #253f8f 100%)';
-export const NAV_ACTIVE_BG_FALLBACK = 'linear-gradient(135deg, #2563eb 0%, #3730a3 100%)';
-export const NAV_ACTIVE_SHADOW_FALLBACK = '0 8px 18px -6px rgb(37 99 235 / 0.42)';
+export const HERO_BG_FALLBACK = 'linear-gradient(145deg, #0f172a 0%, #172554 55%, #1e3a8a 100%)';
+export const NAV_ACTIVE_BG_FALLBACK = 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)';
+export const NAV_ACTIVE_SHADOW_FALLBACK = '0 1px 2px rgb(15 23 42 / 0.08), 0 4px 12px -4px rgb(37 99 235 / 0.34)';
 
 export const heroSurfaceStyle: CSSProperties = {
-  backgroundColor: '#0f1f4b',
+  backgroundColor: '#0f172a',
   backgroundImage: `var(--hero-bg, ${HERO_BG_FALLBACK})`,
 };
 
@@ -16,6 +16,12 @@ export const primaryActionStyle: CSSProperties = {
   backgroundColor: 'var(--btn-primary, #2563eb)',
   backgroundImage: `var(--nav-active-bg, ${NAV_ACTIVE_BG_FALLBACK})`,
   boxShadow: `var(--nav-active-shadow, ${NAV_ACTIVE_SHADOW_FALLBACK})`,
+};
+
+export const navActiveItemStyle: CSSProperties = {
+  backgroundColor: 'var(--accent-soft, color-mix(in srgb, var(--tab-active) 10%, var(--bg-card)))',
+  color: 'var(--tab-active)',
+  borderColor: 'var(--accent-border, color-mix(in srgb, var(--tab-active) 28%, var(--border-input)))',
 };
 
 export const heroGridStyle: CSSProperties = {

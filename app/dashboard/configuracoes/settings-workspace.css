@@ -6,7 +6,7 @@
 
 /* Personal settings keep their save scope explicit. */
 .settings-workspace .settings-profile-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 10px 14px; }
-.settings-workspace .settings-save-state { color: rgb(255 255 255 / .8); font-size: 12px; }
+.settings-workspace .settings-save-state { color: var(--text-muted); font-size: 12px; }
 .settings-workspace .settings-profile-form { max-width: 1060px; }
 .settings-workspace .settings-profile-intro { display: flex; align-items: center; gap: 16px; padding: 2px 0 4px; }
 .settings-workspace .settings-profile-monogram { display: grid; place-items: center; flex-shrink: 0; width: 54px; height: 54px; border-radius: 16px; background: var(--nav-active-bg); color: #fff; font-size: 19px; font-weight: 700; }
@@ -125,30 +125,14 @@
   flex-shrink: 0;
 }
 
-/* HERO HEADER V2 */
+/* EDITORIAL HEADER */
 .settings-workspace .settings-header {
   position: relative;
-  overflow: hidden;
-  padding: 20px 26px;
+  padding: 16px 24px;
   gap: 16px;
-  color: #ffffff;
-}
-.settings-workspace .settings-header-grid {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0.85;
-}
-.settings-workspace .settings-header-art {
-  position: absolute;
-  right: 140px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 240px;
-  height: 240px;
-  color: var(--brand-watermark, #93c5fd);
-  opacity: 0.55;
-  pointer-events: none;
+  background: var(--bg-card);
+  border-bottom: 1px solid var(--border-input);
+  color: var(--text-main);
 }
 .settings-workspace .settings-header > div {
   min-width: 0;
@@ -156,31 +140,26 @@
 .settings-workspace .settings-header-eyebrow {
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--hero-highlight, #93c5fd);
-  margin-bottom: 4px;
+  color: var(--tab-active);
+  margin-bottom: 3px;
 }
 .settings-workspace .settings-header h2 {
-  font-size: 24px;
-  line-height: 1.28;
+  font-size: 21px;
+  line-height: 1.25;
   overflow-wrap: anywhere;
-  color: #ffffff;
+  color: var(--text-main);
 }
 .settings-workspace .settings-header-sub {
-  margin-top: 4px;
+  margin-top: 3px;
   font-size: 12.5px;
   line-height: 1.5;
-  color: rgb(255 255 255 / 0.78);
+  color: var(--text-muted);
   max-width: 580px;
 }
-.settings-workspace .settings-save-btn {
-  background: #ffffff;
-  color: #0f172a;
-  box-shadow: 0 4px 14px rgb(15 23 42 / 0.22);
-}
 .settings-workspace .settings-save-btn:hover:not(:disabled) {
-  background: #f1f5f9;
+  filter: brightness(1.06);
 }
 
 /* CONTENT CANVAS */

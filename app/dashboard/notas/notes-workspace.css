@@ -68,12 +68,12 @@
 .notes-workspace .notes-card {
   position: relative;
   overflow: hidden;
-  padding: 14px 16px;
-  border-radius: 13px;
+  padding: 13px 15px;
+  border-radius: 11px;
   border: 1px solid var(--border-input);
   background: var(--bg-card);
-  box-shadow: var(--shadow-card, 0 1px 2px rgb(15 23 42 / 0.04));
-  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease, background-color 0.18s ease;
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
 }
 .notes-workspace .notes-card::before {
   content: '';
@@ -85,11 +85,11 @@
   border-radius: 0 99px 99px 0;
   background: var(--tab-active);
   opacity: 0;
-  transition: opacity 0.18s ease;
+  transition: opacity 0.16s ease;
 }
 .notes-workspace .notes-card[data-selected='true'] {
-  border-color: color-mix(in srgb, var(--tab-active) 55%, var(--border-input));
-  background: color-mix(in srgb, var(--tab-active) 4.5%, var(--bg-card));
+  border-color: var(--accent-border, color-mix(in srgb, var(--tab-active) 35%, var(--border-input)));
+  background: var(--accent-soft, color-mix(in srgb, var(--tab-active) 6%, var(--bg-card)));
 }
 .notes-workspace .notes-card[data-selected='true']::before {
   opacity: 1;

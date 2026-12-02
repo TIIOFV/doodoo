@@ -1,6 +1,6 @@
 'use client';
 import './agenda-workspace.css';
-import { heroGridStyle, DooDooWatermark, heroSurfaceStyle, primaryActionStyle } from '../../components/BrandMark';
+import { primaryActionStyle } from '../../components/BrandMark';
 import { Button, inputStyle } from '../../components/ui';
 
 import { localISO, notify, requireResult, searchKey } from '@/app/lib/domain';
@@ -542,14 +542,10 @@ export default function AgendaPage() {
 
         {/* ÁREA PRINCIPAL DA AGENDA */}
         <main className="agenda-main">
-          {/* HERO BANNER COMPACTO V2 */}
-          <header className="agenda-header" style={heroSurfaceStyle}>
-            <div className="agenda-header-grid" style={heroGridStyle} aria-hidden="true" />
-            <div className="agenda-header-art" aria-hidden="true">
-              <DooDooWatermark className="w-full h-full" />
-            </div>
+          {/* EDITORIAL HEADER */}
+          <header className="agenda-header">
             <div className="agenda-header-copy">
-              <span className="agenda-eyebrow">Planeje com clareza</span>
+              <span className="agenda-eyebrow">Planejamento · Agenda</span>
               <h2>{currentDate.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}</h2>
               <p>
                 {viewMode === 'dia'
