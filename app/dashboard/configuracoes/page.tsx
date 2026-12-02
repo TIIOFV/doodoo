@@ -1763,7 +1763,7 @@ export default function ConfiguracoesPage() {
                 </div>
 
                 {logTab === 'sistema' ? (
-                  <div className="space-y-4">
+                  <div key="logs-sistema" className="space-y-4">
                     <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
                       <div className="relative w-full sm:w-96">
                         <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: 'var(--text-muted)' }} />
@@ -1865,12 +1865,12 @@ export default function ConfiguracoesPage() {
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-5">
+                  <div key="logs-retencao" className="space-y-5">
                     <div
                       className="p-5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                       style={{
                         ...solidCardStyle,
-                        borderLeft: '3.5px solid #059669',
+                        boxShadow: 'inset 3.5px 0 0 #059669, var(--shadow-card, 0 1px 2px rgb(15 23 42 / 0.04))',
                       }}
                     >
                       <div>
@@ -1897,7 +1897,7 @@ export default function ConfiguracoesPage() {
                       className="p-5 rounded-2xl border flex flex-col md:flex-row md:items-center justify-between gap-4"
                       style={{
                         ...solidCardStyle,
-                        borderLeft: '3.5px solid var(--tab-active)',
+                        boxShadow: 'inset 3.5px 0 0 var(--tab-active), var(--shadow-card, 0 1px 2px rgb(15 23 42 / 0.04))',
                       }}
                     >
                       <div>
