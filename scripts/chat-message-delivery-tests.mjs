@@ -7,7 +7,7 @@ import { createSandbox } from './phase-3-sandbox.mjs';
 
 const { chromium } = await import(pathToFileURL(path.join(playwrightPath, 'index.mjs')).href);
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
-const output = 'docs/chat-message-delivery', results = [];
+const output = process.env.DOO_TEST_OUTPUT_DIR || 'docs/chat-message-delivery', results = [];
 fs.mkdirSync(output, { recursive: true });
 async function poll(fn, message) {
   for (let i = 0; i < 480; i++) { if (await fn()) return; await new Promise(resolve => setTimeout(resolve, 50)); }
@@ -147,6 +147,20 @@ await test('unread backlog enters the center quietly and cleared alerts stay cle
   assert(!(await saved(receiver, s.a)).some(item => item.eventKey === 'chat:old-unread'));
 });
 
+await test('WebSocket reconnect restores missed notifications without Broadcast or message events', async (s, open) => {
+  s.dropBroadcasts = true;
+  const receiver = await open(s.a, '/dashboard', true);
+  const original = new Set(s.sockets);
+  for (const client of original) await client.ws.close({ code: 1001, reason: 'Fixture reconnect' });
+  s.tables.doodoo_mensagens.push(row(s, 'socket-recovered', 'Recuperação após reconectar o socket.'));
+  for(let attempt=0;attempt<8&&!([...s.sockets].some(client=>!original.has(client)&&client.topics.size));attempt++) {
+    await receiver.clock.fastForward(2000);await new Promise(resolve=>setTimeout(resolve,150));
+  }
+  assert([...s.sockets].some(client=>!original.has(client)&&client.topics.size), 'Fixture socket did not reconnect');
+  await waitNotice(receiver,s,'Recuperação após reconectar o socket.');
+  assert.equal((await saved(receiver,s.a)).filter(item=>item.eventKey==='chat:socket-recovered').length,1);
+});
+
 await test('a failed message write does not broadcast or notify an unconfirmed message', async (s, open) => {
   const receiver = await open(), sender = await open(s.b, '/dashboard/conversas?chatId=channel-ui');
   s.fail('doodoo_mensagens', 'POST');
@@ -158,5 +172,5 @@ await test('a failed message write does not broadcast or notify an unconfirmed m
 });
 
 await browser.close();
-fs.writeFileSync(`${output}/${process.env.DOO_TEST_FILTER ? 'filtered-' : ''}results.json`, JSON.stringify({ results, validation: 'Fault injection: message Postgres events disabled, then Broadcast disabled as well. Real local source at port 3000 checked separately; no production credentials or writes used.' }, null, 2) + '\n');
+fs.writeFileSync(`${output}/${process.env.DOO_TEST_FILTER ? 'filtered-' : ''}results.json`, JSON.stringify({ results, validation: 'Local browser fixture at port 3300 with simulated APIs and WebSockets; fault injection disables message events and Broadcast. No authenticated production access or production writes.' }, null, 2) + '\n');
 if (results.some(result => result.status === 'FAIL')) process.exitCode = 1;

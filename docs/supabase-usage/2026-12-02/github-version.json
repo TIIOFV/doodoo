@@ -1,0 +1,20 @@
+{
+  "reviewDate": "2026-12-02",
+  "pullRequest": {
+    "url": "https://github.com/TIIOFV/doodoo/pull/1",
+    "merged": true,
+    "mergedAt": "2026-12-01T13:35:18Z",
+    "head": "release/doo-doo-fixes-2026-12-01",
+    "headSha": "8eadd0aceb0af3fffb365e18cc3878dd31f2c22f",
+    "integratedInto": "main",
+    "mergeCommit": "c5e1d18373495fac54421656cc9d11df4d3c873a"
+  },
+  "statuses": [
+    {
+      "context": "Vercel",
+      "state": "success",
+      "target_url": "https://vercel.com/ti-iofv-s-projects/doodoo/Ba5rK9wfTtuae24WHNc3DFLrHZ96"
+    }
+  ],
+  "limitation": "A success status alone does not prove the complete commit currently served by the production alias. See public-version.json for independent bundle checks."
+}

@@ -11,6 +11,7 @@ export function useSignOut() {
     try {
       const { data } = await supabase.auth.getUser();
       if (data.user?.id) {
+        try { localStorage.removeItem('doodoo:presence:' + data.user.id + ':confirmed'); } catch { /* Optional coordination. */ }
         await supabase
           .from('doodoo_perfis')
           .update({ status_presenca: 'offline', last_seen: serverNowIso() })

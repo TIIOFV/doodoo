@@ -1,0 +1,50 @@
+[
+  {
+    "name": "menu re-entry clears selection and overlays while preserving each draft",
+    "status": "PASS MOCK"
+  },
+  {
+    "name": "mobile return and resizing restore navigation and the conversation list",
+    "status": "PASS MOCK"
+  },
+  {
+    "name": "URL changes and browser history select only the requested room and message",
+    "status": "PASS MOCK"
+  },
+  {
+    "name": "editing preserves a separate unsent draft and concurrent message metadata",
+    "status": "PASS MOCK"
+  },
+  {
+    "name": "preference updates keep subscriptions and directory stable while new messages use current privacy settings",
+    "status": "PASS MOCK"
+  },
+  {
+    "name": "a privacy change while history is in flight prevents late read-receipt writes",
+    "status": "PASS MOCK"
+  },
+  {
+    "name": "directory failure offers retry without initializing a false empty general room",
+    "status": "PASS MOCK"
+  },
+  {
+    "name": "failed history keeps visible messages and supports an inline retry",
+    "status": "PASS MOCK"
+  },
+  {
+    "name": "a delayed response from an older visit cannot replace a newer history snapshot",
+    "status": "PASS MOCK"
+  },
+  {
+    "name": "deleting an older message keeps the latest preview and deleted messages are not unread",
+    "status": "PASS MOCK"
+  },
+  {
+    "name": "attachment completion stays in its original room without clearing a reply in another room",
+    "status": "PASS MOCK"
+  },
+  {
+    "name": "failed editing retains the correction and the separate composition draft",
+    "status": "PASS MOCK"
+  }
+]

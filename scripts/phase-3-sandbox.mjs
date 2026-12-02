@@ -32,9 +32,9 @@ export function createSandbox({origin='http://127.0.0.1:3300'}={}) {
  const same=(value,raw)=>{if(raw==='null')return value==null;try{return JSON.stringify(value)===JSON.stringify(JSON.parse(raw))}catch{return String(value)===raw}};
  const matches=(row,url)=>[...url.searchParams].every(([column,value])=>{
   if(column==='or'){
-   const cursor=value.match(/^\(created_at\.lt\.([^,]+),and\(created_at\.eq\.([^,]+),id\.lt\.([^)]+)\)\)$/);
+   const cursor=value.match(/^\(created_at\.(lt|gt)\.([^,]+),and\(created_at\.eq\.([^,]+),id\.\1\.([^)]+)\)\)$/);
    if(!cursor)throw new Error('Unsupported OR filter in fixture');
-   return row.created_at<cursor[1]||(row.created_at===cursor[2]&&row.id<cursor[3]);
+   return cursor[1]==='lt'?(row.created_at<cursor[2]||(row.created_at===cursor[3]&&row.id<cursor[4])):(row.created_at>cursor[2]||(row.created_at===cursor[3]&&row.id>cursor[4]));
   }
   if(['select','order','limit','offset','on_conflict'].includes(column))return true;
   const dot=value.indexOf('.');const op=value.slice(0,dot),query=value.slice(dot+1),field=column.includes('->>')?row[column.split('->>')[0]]?.[column.split('->>')[1]]:row[column];

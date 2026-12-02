@@ -1,0 +1,14 @@
+PASS manual presence survives inactivity, reload and navigation; auto-away recovers only for online preference
+PASS old direct conversations remain discoverable and directory refresh does not duplicate legacy rooms
+PASS presence save failures are visible and retry confirms the row
+PASS same-user tabs keep a visible session online and synchronize manual preference
+PASS peer does not become away between heartbeats and stale presence expires on screen
+PASS typing stays visible through long input, stops on blur and switching does not publish saved drafts
+PASS typing channel error is isolated to its channel and explicit retry reconnects cleanly
+PASS new direct conversation supports typing before first message and membership removal closes the conversation
+PASS dashboard shows real priorities, delegated work, upcoming events and notes together on desktop/mobile
+PASS dashboard respects module access and recovers partial query failures without fake zero counts
+PASS three tabs share acknowledged heartbeats, manual offline and writer takeover
+PASS presence remains writable when Web Locks and presence storage are unavailable
+PASS a follower tab receives save errors and can retry through the active writer
+PASS unread totals above the API limit include every page and refresh after read and delete events

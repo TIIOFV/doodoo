@@ -1,0 +1,8 @@
+PASS confirmed messages reach center and popup without any Postgres message events
+PASS chat preview and sidebar badge update through the verified message when database events are missing
+PASS periodic recovery handles old senders when both database events and Broadcast are absent
+PASS database events, Broadcast and recovery do not duplicate the same message
+PASS a public hint is verified against message access and conversation membership
+PASS unread backlog enters the center quietly and cleared alerts stay cleared after reload
+PASS WebSocket reconnect restores missed notifications without Broadcast or message events
+PASS a failed message write does not broadcast or notify an unconfirmed message

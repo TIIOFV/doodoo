@@ -4,6 +4,7 @@ import { EmptyState, LoadingState, panelStyle } from '../components/ui';
 import { gameLabel, type GameKind } from '../lib/chatGames';
 import type { UserStatusType } from '../lib/chatPresence';
 import { startChatMessageRecovery } from '../lib/chatMessageRecovery';
+import { clearChatReadCache, invalidateChatReads, readChatChannels, readChatRecentMessages } from '../lib/chatReadCache';
 import { chatNotification } from '../lib/chatNotification';
 import { observePortalSession } from '../lib/portalSession';
 import type { MessageRow } from '../lib/models';
@@ -247,6 +248,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, []);
 
   useEffect(() => {
+    clearChatReadCache(supabase);
     let active = true;
     let loading = false, retryNeeded = false, attempts = 0, lastAttempt = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -338,9 +340,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     };
   }, [sessionId, accessVersion]);
 
+  const chatAllowed = allowedTabs.includes('chat');
+  const chatUserId = currentUser?.user_id, chatUserName = currentUser?.nome;
+  const chatRole = currentUser?.cargo, chatSector = currentUser?.setor, chatAccessStatus = currentUser?.status;
+  const chatUser = useMemo(() => chatUserId ? {
+    user_id: chatUserId, nome: chatUserName || '', cargo: chatRole, setor: chatSector, status: chatAccessStatus,
+  } : null, [chatUserId, chatUserName, chatRole, chatSector, chatAccessStatus]);
+
   useEffect(() => {
+    const currentUser = chatUser;
     if (!currentUser || currentUser.user_id !== sessionId) return;
     let listening = true;
+    meusCanaisRef.current = [];
+    channelMetaRef.current = new Map();
 
     // Keeping a chat open must not prevent messages from reaching the alert center.
     // Store independently of native popups/sounds, which have their own focus rules.
@@ -362,16 +374,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       try {
         const ids = [...meusCanaisRef.current];
         if (!ids.length) { if (listening) setUnreadChatCount(0); return; }
-        const sevenDaysAgo = serverNowDate(); sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-        const { data, error } = await supabase.from('doodoo_mensagens').select('canal_id,sender_id,metadata')
-          .in('canal_id', ids).neq('sender_id', currentUser.user_id).gte('created_at', sevenDaysAgo.toISOString());
-        if (!listening || error || !data) return;
+        const data = await readChatRecentMessages(supabase, currentUser.user_id, ids, true);
+        if (!listening) return;
         unreadCheckedAt = Date.now();
         setUnreadChatCount(data.filter(m => !m.metadata?.deleted && !m.metadata?.lidoPor?.includes(currentUser.nome)).length);
-      } finally { unreadRefreshing = false; }
+      } catch { /* Preserve the last badge on transient failures; recovery retries. */ }
+      finally { unreadRefreshing = false; }
     };
     const refreshMyChannelsAndUnread = async (force = false): Promise<string[] | undefined> => {
-      if (!allowedTabs.includes('chat')) return;
+      if (!chatAllowed) return;
       if (force) { channelsCheckedAt = 0; unreadCheckedAt = 0; }
       if (channelRefresh) return channelRefresh;
       if (Date.now() - channelsCheckedAt < 180000) {
@@ -379,16 +390,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         return meusCanaisRef.current;
       }
       channelRefresh = (async () => {
-        const { data, error } = await supabase.from('doodoo_canais').select('id,nome,is_direct,membros');
-        if (!listening || error || !data) return;
+        const data = await readChatChannels(supabase, currentUser.user_id);
+        if (!listening) return;
         const mine = data.filter(c => c.membros?.some((m: { user_id: string }) => m.user_id === currentUser.user_id));
         meusCanaisRef.current = mine.map(c => c.id);
         channelMetaRef.current = new Map(mine.map(c => [c.id, { id: c.id, nome: c.nome || 'Canal', is_direct: c.is_direct }]));
         channelsCheckedAt = Date.now();
         void refreshUnread();
         return meusCanaisRef.current;
-      })();
-      try { return await channelRefresh; } finally { channelRefresh = null; }
+      })().catch(() => undefined);
+      try { return await channelRefresh; } catch { return undefined; } finally { channelRefresh = null; }
     };
 
     const seenStorageKey = 'doodoo:chat-notified:v1:' + currentUser.user_id;
@@ -409,6 +420,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     };
     const handleIncomingChatMessage = async (msg: MessageRow, announce = true) => {
         if (!listening || !msg || msg.sender_id === currentUser.user_id || msg.metadata?.deleted || seenChatMessages.has(msg.id)) return;
+        invalidateChatReads(supabase, currentUser.user_id, 'messages');
 
         // Always verify membership on unknown channels (covers newly created direct/group rooms for ALL message types)
         if (!meusCanaisRef.current.includes(msg.canal_id)) {
@@ -585,9 +597,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         (payload) => {
           if (
             ['cargo', 'setor', 'status', 'nome'].some(
-              (field) => field in payload.new && payload.new[field] !== currentUser[field as keyof DBProfile]
+              (field) => field in payload.new && payload.new[field] !== currentUser[field as keyof typeof currentUser]
             )
           ) {
+            clearChatReadCache(supabase);
             setCurrentUser(null);
             setAllowedTabs([]);
             if (payload.new.status === 'bloqueado') {
@@ -609,19 +622,31 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         }
       )
       .on('postgres_changes', { event: '*', schema: 'public', table: 'doodoo_permissoes' }, () => {
+        clearChatReadCache(supabase);
         setAccessVersion((v) => v + 1);
       });
 
-    if (allowedTabs.includes('chat')) globalListener.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'doodoo_mensagens' }, payload => {
+    if (chatAllowed) globalListener.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'doodoo_mensagens' }, payload => {
+      invalidateChatReads(supabase, currentUser.user_id, 'messages');
       void handleIncomingChatMessage(payload.new as MessageRow);
     });
+    if (chatAllowed) globalListener
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'doodoo_mensagens' }, () => {
+        unreadCheckedAt = 0;
+        invalidateChatReads(supabase, currentUser.user_id, 'messages');
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'doodoo_mensagens' }, () => {
+        unreadCheckedAt = 0;
+        invalidateChatReads(supabase, currentUser.user_id, 'messages');
+      });
 
-    if (allowedTabs.includes('chat'))
+    if (chatAllowed)
       globalListener.on('postgres_changes', { event: '*', schema: 'public', table: 'doodoo_canais' }, () => {
+        invalidateChatReads(supabase, currentUser.user_id);
         void refreshMyChannelsAndUnread(true);
       });
 
-    const recovery = allowedTabs.includes('chat') ? startChatMessageRecovery({
+    const recovery = chatAllowed ? startChatMessageRecovery({
       client: supabase, userId: currentUser.user_id, userName: currentUser.nome,
       channelIds: async () => { const ids = await refreshMyChannelsAndUnread(); return listening ? ids : undefined; },
       receive: handleIncomingChatMessage, status: setChatNotificationSyncFailed,
@@ -633,7 +658,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
     // Instant Realtime Broadcast channel for Spark-style Buzz ("Vibrar tela") so alerts trigger in <100ms
     // across ANY portal page even if postgres_changes experiences WAL lag or reconnection.
-    const buzzChannel = allowedTabs.includes('chat')
+    const buzzChannel = chatAllowed
       ? supabase
           .channel('doodoo:buzz:global', { config: { broadcast: { self: false } } })
           .on('broadcast', { event: 'message_committed' }, ({ payload }) => { void recovery?.hint(payload?.id); })
@@ -714,11 +739,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     };
 
     const onMessageCommitted = (event: Event) => {
+      invalidateChatReads(supabase, currentUser.user_id, 'messages');
       const detail = (event as CustomEvent<{ id?: string }>).detail;
       if (!buzzChannel || typeof detail?.id !== 'string' || !detail.id) return;
       void buzzChannel.send({ type: 'broadcast', event: 'message_committed', payload: { id: detail.id } }).catch(() => {});
     };
     window.addEventListener('doodoo:chat_message_committed', onMessageCommitted);
+    const onDirectoryChanged = () => {
+      invalidateChatReads(supabase, currentUser.user_id);
+      void refreshMyChannelsAndUnread(true);
+    };
+    window.addEventListener('doodoo:chat_directory_changed', onDirectoryChanged);
 
     const onWindowReturn = () => {
       if (document.visibilityState === 'visible') void refreshMyChannelsAndUnread();
@@ -730,6 +761,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return () => {
       listening = false;
       recovery?.stop();
+      window.removeEventListener('doodoo:chat_directory_changed', onDirectoryChanged);
       window.removeEventListener('doodoo:chat_message_committed', onMessageCommitted);
       window.removeEventListener('doodoo:send_buzz_broadcast', onSendBuzzBroadcast);
       window.removeEventListener('focus', onWindowReturn);
@@ -737,7 +769,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       void supabase.removeChannel(globalListener);
       if (buzzChannel) void supabase.removeChannel(buzzChannel);
     };
-  }, [currentUser, sessionId, allowedTabs, router]);
+  }, [chatUser, sessionId, chatAllowed, router]);
 
   const markAllAsRead = () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
@@ -1083,6 +1115,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const handleLogout = async () => {
     try {
       if (currentUser?.user_id) {
+        try { localStorage.removeItem('doodoo:presence:' + currentUser.user_id + ':confirmed'); } catch { /* Optional coordination. */ }
         await supabase
           .from('doodoo_perfis')
           .update({ status_presenca: 'offline', last_seen: serverNowIso() })

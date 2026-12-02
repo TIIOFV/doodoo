@@ -2,13 +2,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { execFileSync } from 'node:child_process';
 
 // Execute the actual recovery code with a virtual clock and an in-memory API.
 // No credentials, external requests or production data are used.
-const source = ts.transpileModule(fs.readFileSync('app/lib/chatMessageRecovery.ts', 'utf8'), {
+const baseline = process.env.DOO_RECOVERY_BASELINE === 'true';
+const source = ts.transpileModule(baseline ? execFileSync('git', ['show', 'HEAD:app/lib/chatMessageRecovery.ts'], { encoding: 'utf8' }) : fs.readFileSync('app/lib/chatMessageRecovery.ts', 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 const results = [];
+let reconnectMeasurement;
 async function fixture() {
   let now = Date.parse('2026-11-30T12:00:00Z'), nextTimer = 0;
   const timers = new Map(), listeners = new Map(), requests = [], received = [], statuses = [], rows = [], known = new Set();
@@ -37,17 +40,22 @@ async function fixture() {
     now = until; await flush();
   };
   const client = { from() {
-    const query = { offset: 0, limit: 200, id: null, bootstrap: false };
+    const query = { offset: 0, limit: 200, id: null, bootstrap: false, cursor: null };
     const builder = {};
     for (const name of ['select', 'in', 'neq', 'gte', 'order']) builder[name] = () => builder;
     builder.limit = n => { query.limit = n; query.bootstrap = true; return builder; };
     builder.range = (a, b) => { query.offset = a; query.limit = b - a + 1; return builder; };
     builder.eq = (_, id) => { query.id = id; return builder; };
+    builder.or = expression => { query.cursor = expression.match(/created_at.gt.([^,]+),and\(created_at.eq.[^,]+,id.gt.([^)]+)\)/)?.slice(1); return builder; };
     builder.maybeSingle = () => builder;
     builder.then = (ok, fail) => {
       requests.push({ ...query });
-      const data = query.id ? rows.find(row => row.id === query.id) : query.bootstrap ? [] : rows.slice(query.offset, query.offset + query.limit);
-      return Promise.resolve(state.fail ? { error: new Error('API unavailable') } : { data }).then(ok, fail);
+      const ordered = [...rows].sort((a,b)=>a.created_at.localeCompare(b.created_at)||a.id.localeCompare(b.id));
+      const filtered = query.cursor ? ordered.filter(row=>row.created_at>query.cursor[0]||(row.created_at===query.cursor[0]&&row.id>query.cursor[1])) : ordered;
+      const data = query.id ? rows.find(row => row.id === query.id) : query.bootstrap ? [] : filtered.slice(query.offset, query.offset + query.limit);
+      state.afterQuery?.(query);
+      const hold = state.holdNext; state.holdNext = null;
+      return Promise.resolve(hold).then(() => state.fail ? { error: new Error('API unavailable') } : { data }).then(ok, fail);
     };
     return builder;
   } };
@@ -60,7 +68,7 @@ async function fixture() {
   await flush();
   return state;
 }
-async function test(name, run) { const s = await fixture(); try { await run(s); results.push({ name, status: 'PASS LOCAL MOCK' }); console.log('PASS', name); } finally { s.recovery.stop(); } }
+async function test(name, run) { if(process.env.DOO_TEST_FILTER&&!name.includes(process.env.DOO_TEST_FILTER))return;const s = await fixture(); try { await run(s); results.push({ name, status: 'PASS LOCAL MOCK' }); console.log('PASS', name); } finally { s.recovery.stop(); } }
 
 await test('healthy Realtime uses one periodic query per minute', async s => {
   s.recovery.setRealtimeConnected(true); await s.flush();
@@ -109,9 +117,34 @@ await test('hints skip known messages and verify unknown messages with an HTTP l
   await s.recovery.hint(row.id); assert.equal(s.requests.length, 3);
   await s.recovery.hint('missing'); assert.equal(s.requests.length, 4); assert.equal(s.received.length, 1);
 });
+await test('deleting earlier rows during a 450-message equal-timestamp burst does not skip later pages', async s => {
+  const created_at = new Date().toISOString();
+  for(let i=0;i<450;i++)s.rows.push({id:'stable-'+String(i).padStart(4,'0'),created_at,metadata:{}});
+  let removed=false;
+  s.afterQuery = query => { if(!query.id&&!removed){s.rows.splice(0,100);removed=true;} };
+  await s.advance(15000);assert.equal(s.received.length,450);assert.equal(new Set(s.received.map(row=>row.id)).size,450);
+});
+await test('concurrent hints share a lookup and offline hints defer to recovery', async s => {
+  s.rows.push({id:'concurrent',created_at:new Date().toISOString(),metadata:{}});
+  await Promise.all([s.recovery.hint('concurrent'),s.recovery.hint('concurrent')]);assert.equal(s.requests.length,3);
+  s.nav.onLine=false;await s.recovery.hint('offline');assert.equal(s.requests.length,3);
+});
+await test('a reconnect during an outstanding scan schedules one trailing recovery for later messages', async s => {
+  s.recovery.setRealtimeConnected(true);await s.advance(3000);
+  let release;s.holdNext=new Promise(resolve=>{release=resolve;});
+  const pending=s.recovery.scan();await s.flush();
+  s.recovery.setRealtimeConnected(false);s.recovery.setRealtimeConnected(true);
+  s.rows.push({id:'during-reconnect',created_at:new Date().toISOString(),metadata:{}});
+  release();await pending;await s.advance(2000);
+  assert.equal(s.received.length,baseline?0:1);assert.equal(s.requests.length,baseline?3:4);
+  reconnectMeasurement={atTwoSeconds:{getMessages:s.requests.length,received:s.received.length}};
+  await s.advance(58000);assert.equal(s.received.length,1);assert.equal(s.requests.length,4);
+  reconnectMeasurement.atSixtySeconds={getMessages:s.requests.length,received:s.received.length};
+});
 await test('stopping recovery cancels timers and return listeners', async s => {
   s.recovery.stop(); await s.advance(600_000); s.emit('focus'); await s.flush();
   assert.equal(s.requests.length, 2);
 });
-fs.mkdirSync('docs/supabase-usage', { recursive: true });
-fs.writeFileSync('docs/supabase-usage/local-tests.json', JSON.stringify({ results, productionAccess: false }, null, 2) + '\n');
+const output = process.env.DOO_TEST_OUTPUT_DIR || 'docs/supabase-usage';
+fs.mkdirSync(output, { recursive: true });
+fs.writeFileSync(output+'/local-tests.json', JSON.stringify({ results, productionAccess: false, baseline, reconnectMeasurement }, null, 2) + '\n');
