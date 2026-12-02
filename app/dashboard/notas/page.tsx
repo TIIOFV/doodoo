@@ -9,29 +9,43 @@ import { useHydrated } from '@/app/lib/useHydrated';
 import { formatPortalDateTime } from '@/app/lib/serverClock';
 import {
   ArrowLeft,
+  Bold,
   Calendar,
   Check,
   CheckCircle2,
   Clock,
+  Code,
+  Columns2,
   Copy,
   Download,
+  Eye,
   FileText,
   Folder,
   FolderOpen,
   FolderPlus,
+  Heading1,
+  Heading2,
+  Highlighter,
+  Italic,
   List,
   ListChecks,
   Loader2,
   Maximize2,
   Minimize2,
   Minus,
+  PenLine,
   Plus,
+  Quote,
+  Redo2,
   Search,
   Shield,
   StickyNote,
+  Strikethrough,
   Trash2,
+  Undo2,
   X,
 } from 'lucide-react';
+import NoteMarkdownPreview, { plainNoteExcerpt } from './NoteMarkdownPreview';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import ModalShell from '../ModalShell';
@@ -45,6 +59,22 @@ interface NoteItem {
   folder: string;
   updated_at: string;
 }
+
+interface ContentSnapshot {
+  content: string;
+  start: number;
+  end: number;
+}
+
+interface ContentHistory {
+  past: ContentSnapshot[];
+  future: ContentSnapshot[];
+  lastEditAt: number;
+  lastLen: number;
+}
+
+const MAX_UNDO_HISTORY = 100;
+const UNDO_GROUP_WINDOW_MS = 700;
 
 export default function AnotacoesPage() {
   const dialogAction = useDialogAction();
@@ -81,8 +111,12 @@ export default function AnotacoesPage() {
   const noteTitleRef = useRef<HTMLTextAreaElement>(null);
   const noteContentRef = useRef<HTMLTextAreaElement>(null);
   const contentSelection = useRef<{ noteId: string; start: number; end: number } | null>(null);
-  const pendingContentInsertion = useRef<{ noteId: string; el: HTMLTextAreaElement; content: string; caret: number; scrollTop: number; scrollLeft: number } | null>(null);
+  const pendingContentInsertion = useRef<{ noteId: string; el: HTMLTextAreaElement; content: string; start: number; end: number; scrollTop: number; scrollLeft: number } | null>(null);
+  const contentHistoryRef = useRef<Map<string, ContentHistory>>(new Map());
+  const titleHistoryRef = useRef<Map<string, ContentHistory>>(new Map());
+  const [historyFlags, setHistoryFlags] = useState<Record<string, { canUndo: boolean; canRedo: boolean }>>({});
   const [focusMode, setFocusMode] = useState(false);
+  const [editorMode, setEditorMode] = useState<'write' | 'split' | 'preview'>('write');
   const [sortBy, setSortBy] = useState<'recent' | 'title'>('recent');
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
 
@@ -255,15 +289,135 @@ export default function AnotacoesPage() {
     );
   };
 
+  const getHistoryEntry = (map: Map<string, ContentHistory>, noteId: string, currentLen: number): ContentHistory => {
+    let entry = map.get(noteId);
+    if (!entry) {
+      entry = { past: [], future: [], lastEditAt: 0, lastLen: currentLen };
+      map.set(noteId, entry);
+    }
+    return entry;
+  };
+
+  const syncContentHistoryFlags = (noteId: string) => {
+    const entry = contentHistoryRef.current.get(noteId);
+    const canUndo = (entry?.past.length ?? 0) > 0;
+    const canRedo = (entry?.future.length ?? 0) > 0;
+    setHistoryFlags((prev) =>
+      prev[noteId]?.canUndo === canUndo && prev[noteId]?.canRedo === canRedo
+        ? prev
+        : { ...prev, [noteId]: { canUndo, canRedo } }
+    );
+  };
+
+  const recordHistorySnapshot = (
+    map: Map<string, ContentHistory>,
+    noteId: string,
+    prevText: string,
+    nextText: string,
+    start: number,
+    end: number,
+    forceBoundary = false
+  ) => {
+    if (prevText === nextText) return;
+    const now = Date.now();
+    const entry = getHistoryEntry(map, noteId, prevText.length);
+    const delta = nextText.length - prevText.length;
+    const isNewline = delta > 0 && nextText.slice(Math.max(0, start - delta), start).includes('\n');
+    const shouldPush =
+      forceBoundary ||
+      entry.past.length === 0 ||
+      now - entry.lastEditAt > UNDO_GROUP_WINDOW_MS ||
+      Math.abs(delta) > 1 ||
+      isNewline;
+
+    if (shouldPush) {
+      entry.past.push({ content: prevText, start, end });
+      if (entry.past.length > MAX_UNDO_HISTORY) entry.past.shift();
+    }
+    entry.future = [];
+    entry.lastEditAt = forceBoundary ? 0 : now;
+    entry.lastLen = nextText.length;
+    if (map === contentHistoryRef.current) syncContentHistoryFlags(noteId);
+  };
+
+  const applyContentUndoRedo = (direction: 'undo' | 'redo') => {
+    if (!selectedNote) return;
+    const entry = contentHistoryRef.current.get(selectedNote.id);
+    if (!entry) return;
+    const source = direction === 'undo' ? entry.past : entry.future;
+    const target = direction === 'undo' ? entry.future : entry.past;
+    const snapshot = source.pop();
+    if (!snapshot) return;
+
+    const el = noteContentRef.current;
+    const currentText = selectedNote.content || '';
+    const currentStart = el ? el.selectionStart : currentText.length;
+    const currentEnd = el ? el.selectionEnd : currentText.length;
+
+    target.push({ content: currentText, start: currentStart, end: currentEnd });
+    if (target.length > MAX_UNDO_HISTORY) target.shift();
+    entry.lastEditAt = 0;
+    entry.lastLen = snapshot.content.length;
+
+    if (el) {
+      pendingContentInsertion.current = {
+        noteId: selectedNote.id,
+        el,
+        content: snapshot.content,
+        start: Math.min(snapshot.start, snapshot.content.length),
+        end: Math.min(snapshot.end, snapshot.content.length),
+        scrollTop: el.scrollTop,
+        scrollLeft: el.scrollLeft,
+      };
+    }
+    handleUpdateNote(selectedNote.id, { content: snapshot.content });
+    syncContentHistoryFlags(selectedNote.id);
+  };
+
+  const applyTitleUndoRedo = (direction: 'undo' | 'redo') => {
+    if (!selectedNote) return;
+    const entry = titleHistoryRef.current.get(selectedNote.id);
+    if (!entry) return;
+    const source = direction === 'undo' ? entry.past : entry.future;
+    const target = direction === 'undo' ? entry.future : entry.past;
+    const snapshot = source.pop();
+    if (!snapshot) return;
+
+    const el = noteTitleRef.current;
+    const currentText = selectedNote.title || '';
+    target.push({
+      content: currentText,
+      start: el ? el.selectionStart : currentText.length,
+      end: el ? el.selectionEnd : currentText.length,
+    });
+    if (target.length > MAX_UNDO_HISTORY) target.shift();
+    entry.lastEditAt = 0;
+    entry.lastLen = snapshot.content.length;
+
+    handleUpdateNote(selectedNote.id, { title: snapshot.content });
+    if (el) {
+      requestAnimationFrame(() => {
+        if (noteTitleRef.current === el) {
+          el.focus({ preventScroll: true });
+          const s = Math.min(snapshot.start, snapshot.content.length);
+          const en = Math.min(snapshot.end, snapshot.content.length);
+          el.setSelectionRange(s, en);
+        }
+      });
+    }
+  };
+
   const rememberContentSelection = (el: HTMLTextAreaElement) => {
     if (selectedNote) contentSelection.current = { noteId: selectedNote.id, start: el.selectionStart, end: el.selectionEnd };
   };
 
   const insertSnippet = (snippet: string) => {
     if (!selectedNote) return;
+    if (editorMode === 'preview') setEditorMode(typeof window !== 'undefined' && window.innerWidth >= 1024 ? 'split' : 'write');
     const el = noteContentRef.current;
     const current = selectedNote.content || '';
     if (!el) {
+      recordHistorySnapshot(contentHistoryRef.current, selectedNote.id, current, current + snippet, current.length, current.length, true);
       handleUpdateNote(selectedNote.id, { content: current + snippet });
       return;
     }
@@ -278,8 +432,138 @@ export default function AnotacoesPage() {
     const inserted = (needsNewline ? '\n' : '') + snippet;
     const next = current.slice(0, start) + inserted + current.slice(end);
     const caret = start + inserted.length;
+    recordHistorySnapshot(contentHistoryRef.current, selectedNote.id, current, next, start, end, true);
     contentSelection.current = { noteId: selectedNote.id, start: caret, end: caret };
-    pendingContentInsertion.current = { noteId: selectedNote.id, el, content: next, caret, scrollTop: el.scrollTop, scrollLeft: el.scrollLeft };
+    pendingContentInsertion.current = { noteId: selectedNote.id, el, content: next, start: caret, end: caret, scrollTop: el.scrollTop, scrollLeft: el.scrollLeft };
+    handleUpdateNote(selectedNote.id, { content: next });
+  };
+
+  const applyInlineFormat = (marker: string, placeholder: string) => {
+    if (!selectedNote) return;
+    if (editorMode === 'preview') setEditorMode(typeof window !== 'undefined' && window.innerWidth >= 1024 ? 'split' : 'write');
+    const el = noteContentRef.current;
+    const current = selectedNote.content || '';
+    if (!el) {
+      const next = `${current}${current && !current.endsWith(' ') && !current.endsWith('\n') ? ' ' : ''}${marker}${placeholder}${marker}`;
+      recordHistorySnapshot(contentHistoryRef.current, selectedNote.id, current, next, current.length, current.length, true);
+      handleUpdateNote(selectedNote.id, { content: next });
+      return;
+    }
+    const isFocused = document.activeElement === el;
+    const remembered = contentSelection.current?.noteId === selectedNote.id ? contentSelection.current : null;
+    const start = Math.min(current.length, Math.max(0, isFocused ? el.selectionStart : remembered?.start ?? current.length));
+    const end = Math.min(current.length, Math.max(start, isFocused ? el.selectionEnd : remembered?.end ?? current.length));
+    const selected = current.slice(start, end);
+    const mLen = marker.length;
+
+    let next: string;
+    let nextStart: number;
+    let nextEnd: number;
+
+    const wrappedOutside =
+      start >= mLen &&
+      current.slice(start - mLen, start) === marker &&
+      current.slice(end, end + mLen) === marker;
+    const wrappedInside =
+      selected.length >= mLen * 2 && selected.startsWith(marker) && selected.endsWith(marker);
+
+    if (wrappedOutside) {
+      next = current.slice(0, start - mLen) + selected + current.slice(end + mLen);
+      nextStart = start - mLen;
+      nextEnd = end - mLen;
+    } else if (wrappedInside) {
+      const inner = selected.slice(mLen, -mLen);
+      next = current.slice(0, start) + inner + current.slice(end);
+      nextStart = start;
+      nextEnd = start + inner.length;
+    } else if (selected.length > 0) {
+      next = current.slice(0, start) + marker + selected + marker + current.slice(end);
+      nextStart = start + mLen;
+      nextEnd = end + mLen;
+    } else {
+      next = current.slice(0, start) + marker + placeholder + marker + current.slice(end);
+      nextStart = start + mLen;
+      nextEnd = nextStart + placeholder.length;
+    }
+
+    recordHistorySnapshot(contentHistoryRef.current, selectedNote.id, current, next, start, end, true);
+    contentSelection.current = { noteId: selectedNote.id, start: nextStart, end: nextEnd };
+    pendingContentInsertion.current = {
+      noteId: selectedNote.id,
+      el,
+      content: next,
+      start: nextStart,
+      end: nextEnd,
+      scrollTop: el.scrollTop,
+      scrollLeft: el.scrollLeft,
+    };
+    handleUpdateNote(selectedNote.id, { content: next });
+  };
+
+  const applyLinePrefix = (prefix: '# ' | '## ' | '> ') => {
+    if (!selectedNote) return;
+    if (editorMode === 'preview') setEditorMode(typeof window !== 'undefined' && window.innerWidth >= 1024 ? 'split' : 'write');
+    const el = noteContentRef.current;
+    const current = selectedNote.content || '';
+    if (!el) {
+      const next = `${current ? current + '\n' : ''}${prefix}`;
+      recordHistorySnapshot(contentHistoryRef.current, selectedNote.id, current, next, current.length, current.length, true);
+      handleUpdateNote(selectedNote.id, { content: next });
+      return;
+    }
+    const isFocused = document.activeElement === el;
+    const remembered = contentSelection.current?.noteId === selectedNote.id ? contentSelection.current : null;
+    const start = Math.min(current.length, Math.max(0, isFocused ? el.selectionStart : remembered?.start ?? current.length));
+    const end = Math.min(current.length, Math.max(start, isFocused ? el.selectionEnd : remembered?.end ?? current.length));
+    const lineStart = start === 0 ? 0 : current.lastIndexOf('\n', start - 1) + 1;
+    const lineEndIdx = current.indexOf('\n', start);
+    const lineEnd = lineEndIdx === -1 ? current.length : lineEndIdx;
+    const line = current.slice(lineStart, lineEnd);
+
+    const existingMatch = line.match(/^(#{1,3}\s+|>\s+)/);
+    let newLine: string;
+    let delta: number;
+    if (existingMatch && existingMatch[1] === prefix) {
+      newLine = line.slice(prefix.length);
+      delta = -prefix.length;
+    } else if (existingMatch) {
+      newLine = prefix + line.slice(existingMatch[1].length);
+      delta = prefix.length - existingMatch[1].length;
+    } else {
+      newLine = prefix + line;
+      delta = prefix.length;
+    }
+
+    const next = current.slice(0, lineStart) + newLine + current.slice(lineEnd);
+    const nextStart = Math.max(lineStart, start + delta);
+    const nextEnd = Math.max(nextStart, end + delta);
+
+    recordHistorySnapshot(contentHistoryRef.current, selectedNote.id, current, next, start, end, true);
+    contentSelection.current = { noteId: selectedNote.id, start: nextStart, end: nextEnd };
+    pendingContentInsertion.current = {
+      noteId: selectedNote.id,
+      el,
+      content: next,
+      start: nextStart,
+      end: nextEnd,
+      scrollTop: el.scrollTop,
+      scrollLeft: el.scrollLeft,
+    };
+    handleUpdateNote(selectedNote.id, { content: next });
+  };
+
+  const togglePreviewChecklistLine = (lineIndex: number) => {
+    if (!selectedNote) return;
+    const current = selectedNote.content || '';
+    const lines = current.split('\n');
+    const line = lines[lineIndex];
+    if (line === undefined) return;
+    const match = line.match(/^(\s*)\[( |x|X)?\](\s+.*)$/);
+    if (!match) return;
+    const isChecked = (match[2] || '').toLowerCase() === 'x';
+    lines[lineIndex] = `${match[1]}[${isChecked ? ' ' : 'x'}]${match[3]}`;
+    const next = lines.join('\n');
+    recordHistorySnapshot(contentHistoryRef.current, selectedNote.id, current, next, current.length, current.length, true);
     handleUpdateNote(selectedNote.id, { content: next });
   };
 
@@ -323,13 +607,13 @@ export default function AnotacoesPage() {
     const pending = pendingContentInsertion.current;
     if (!pending) return;
     pendingContentInsertion.current = null;
-    const { el, noteId, content, caret, scrollTop, scrollLeft } = pending;
+    const { el, noteId, content, start, end, scrollTop, scrollLeft } = pending;
     if (selectedNote?.id !== noteId || !el.isConnected || noteContentRef.current !== el || el.value !== content) return;
     el.focus({ preventScroll: true });
-    el.setSelectionRange(caret, caret);
+    el.setSelectionRange(start, end);
     el.scrollTop = scrollTop;
     el.scrollLeft = scrollLeft;
-    contentSelection.current = { noteId, start: caret, end: caret };
+    contentSelection.current = { noteId, start, end };
   });
 
   useEffect(() => {
@@ -421,26 +705,26 @@ export default function AnotacoesPage() {
           className="notes-folders hidden lg:flex flex-col flex-shrink-0 border-r"
           style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-input)' }}
         >
-          <div className="p-5 space-y-6 flex-1 overflow-y-auto custom-scrollbar">
+          <div className="p-4 space-y-5 flex-1 overflow-y-auto custom-scrollbar">
             {/* Cabeçalho do Bloco Pessoal */}
-            <div className="flex items-center gap-3 pb-4 border-b" style={{ borderColor: 'var(--border-input)' }}>
+            <div className="flex items-center gap-3 pb-3.5 border-b" style={{ borderColor: 'var(--border-input)' }}>
               <div className="notes-brand-icon">
                 <StickyNote className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <h3 className="font-bold text-[15px] tracking-tight truncate">Bloco Pessoal</h3>
-                <p className="text-[11px] font-medium truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                <h3 className="font-bold text-[15px] tracking-tight">Bloco Pessoal</h3>
+                <p className="text-[11px] font-medium mt-0.5" style={{ color: 'var(--text-muted)' }}>
                   {drafts.status === 'saving' ? 'Salvando…' : drafts.status === 'error' ? 'Revisar salvamento' : 'Anotações privadas'}
                 </p>
               </div>
             </div>
 
             {/* Cadernos */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between px-1 mb-2.5">
-                <div className="flex items-center gap-2">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2 px-1 mb-2">
+                <div className="flex items-center gap-1.5 min-w-0">
                   <span className="notes-accent-bar" aria-hidden="true" />
-                  <p className="text-[10px] font-bold uppercase tracking-[0.12em]" style={{ color: 'var(--text-muted)' }}>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.09em]" style={{ color: 'var(--text-muted)' }}>
                     Seus Cadernos
                   </p>
                 </div>
@@ -448,7 +732,7 @@ export default function AnotacoesPage() {
                   type="button"
                   aria-label="Novo Caderno"
                   onClick={() => setIsFolderModalOpen(true)}
-                  className="text-[11px] font-semibold hover:underline flex items-center gap-1 cursor-pointer"
+                  className="text-[11px] font-semibold hover:underline inline-flex items-center gap-1 flex-shrink-0 cursor-pointer"
                   style={{ color: 'var(--tab-active)' }}
                 >
                   <FolderPlus className="w-3.5 h-3.5" />
@@ -459,17 +743,17 @@ export default function AnotacoesPage() {
               <button
                 type="button"
                 onClick={() => setSelectedFolder('Todas')}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-[10px] text-[13px] border transition-colors cursor-pointer ${
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] text-[13px] border transition-colors cursor-pointer ${
                   selectedFolder === 'Todas' ? 'font-semibold' : 'font-medium border-transparent hover:bg-[var(--surface-hover)]'
                 }`}
                 style={selectedFolder === 'Todas' ? navActiveItemStyle : { color: 'var(--text-muted)' }}
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Folder className="w-4 h-4 flex-shrink-0" />
-                  <span className="truncate" style={selectedFolder === 'Todas' ? { color: 'var(--text-main)' } : undefined}>Todas as Notas</span>
+                <div className="flex items-start gap-2.5 flex-1 min-w-0">
+                  <Folder className="w-4 h-4 mt-[2px] flex-shrink-0" />
+                  <span className="flex-1 min-w-0 text-left leading-snug break-words" style={selectedFolder === 'Todas' ? { color: 'var(--text-main)' } : undefined}>Todas as Notas</span>
                 </div>
                 <span
-                  className="text-[11px] font-semibold px-2 py-0.5 rounded-full tabular-nums"
+                  className="text-[11px] font-semibold px-2 py-0.5 rounded-full tabular-nums flex-shrink-0"
                   style={
                     selectedFolder === 'Todas'
                       ? { backgroundColor: 'var(--bg-card)', color: 'var(--tab-active)' }
@@ -485,23 +769,24 @@ export default function AnotacoesPage() {
                 .map((folder) => {
                   const isFolderActive = selectedFolder === folder;
                   const count = notes.filter((n) => n.folder === folder).length;
+                  const canDeleteFolder = folder !== 'Geral';
                   return (
                     <div key={folder} className="group relative flex items-center w-full">
                       <button
                         type="button"
                         onClick={() => setSelectedFolder(folder)}
-                        className={`w-full flex items-center justify-between px-3 py-2 rounded-[10px] text-[13px] border transition-colors cursor-pointer ${
+                        className={`w-full flex items-start justify-between gap-2 px-3 py-2 rounded-[10px] text-[13px] border transition-colors cursor-pointer ${
                           isFolderActive ? 'font-semibold' : 'font-medium border-transparent hover:bg-[var(--surface-hover)]'
                         }`}
                         style={isFolderActive ? navActiveItemStyle : { color: 'var(--text-muted)' }}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          {isFolderActive ? <FolderOpen className="w-4 h-4 flex-shrink-0" /> : <Folder className="w-4 h-4 flex-shrink-0" />}
-                          <span className="truncate max-w-[118px] text-left" style={isFolderActive ? { color: 'var(--text-main)' } : undefined}>{folder}</span>
+                        <div className="flex items-start gap-2.5 flex-1 min-w-0">
+                          {isFolderActive ? <FolderOpen className="w-4 h-4 mt-[2px] flex-shrink-0" /> : <Folder className="w-4 h-4 mt-[2px] flex-shrink-0" />}
+                          <span className="flex-1 min-w-0 text-left leading-snug break-words" style={isFolderActive ? { color: 'var(--text-main)' } : undefined}>{folder}</span>
                         </div>
                         <span
-                          className={`text-[11px] font-semibold px-2 py-0.5 rounded-full tabular-nums transition-all ${
-                            folder !== 'Geral' ? 'mr-6' : ''
+                          className={`text-[11px] font-semibold px-2 py-0.5 rounded-full tabular-nums flex-shrink-0 transition-opacity ${
+                            canDeleteFolder ? (isFolderActive ? 'opacity-0' : 'group-hover:opacity-0 group-focus-within:opacity-0') : ''
                           }`}
                           style={
                             isFolderActive
@@ -512,7 +797,7 @@ export default function AnotacoesPage() {
                           {count}
                         </span>
                       </button>
-                      {folder !== 'Geral' && (
+                      {canDeleteFolder && (
                         <button
                           type="button"
                           aria-label="Excluir Pasta"
@@ -520,8 +805,8 @@ export default function AnotacoesPage() {
                             e.stopPropagation();
                             confirmDeleteFolder(folder);
                           }}
-                          className={`absolute right-1.5 p-1.5 rounded-lg transition-all cursor-pointer text-[var(--error-text)] hover:bg-red-500/10 ${
-                            isFolderActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                          className={`absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg transition-opacity cursor-pointer text-[var(--error-text)] hover:bg-red-500/10 ${
+                            isFolderActive ? 'opacity-100' : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto'
                           }`}
                           title="Excluir Pasta"
                         >
@@ -703,9 +988,9 @@ export default function AnotacoesPage() {
                   onClick={() => setSelectedNoteId(note.id)}
                   className="notes-card cursor-pointer"
                 >
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <span className="notes-folder-pill truncate max-w-[140px]">{note.folder}</span>
-                    <span className="text-[11px] font-medium flex-shrink-0" style={{ color: 'var(--text-muted)' }}>
+                  <div className="flex items-start justify-between gap-2 mb-2">
+                    <span className="notes-folder-pill break-words">{note.folder}</span>
+                    <span className="text-[11px] font-medium flex-shrink-0 mt-0.5" style={{ color: 'var(--text-muted)' }}>
                       {formatTime(note.updated_at).split(' às ')[0]}
                     </span>
                   </div>
@@ -713,7 +998,7 @@ export default function AnotacoesPage() {
                     {note.title || 'Sem título'}
                   </p>
                   <p className="text-[12px] line-clamp-2 mt-1.5 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                    {note.content || 'Comece a escrever…'}
+                    {plainNoteExcerpt(note.content || '') || 'Comece a escrever…'}
                   </p>
                 </div>
               );
@@ -808,6 +1093,24 @@ export default function AnotacoesPage() {
                   <div className="notes-editor-tools">
                     <button
                       type="button"
+                      aria-label="Desfazer"
+                      title="Desfazer (Ctrl+Z)"
+                      disabled={!historyFlags[selectedNote.id]?.canUndo}
+                      onClick={() => applyContentUndoRedo('undo')}
+                    >
+                      <Undo2 size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Refazer"
+                      title="Refazer (Ctrl+Y)"
+                      disabled={!historyFlags[selectedNote.id]?.canRedo}
+                      onClick={() => applyContentUndoRedo('redo')}
+                    >
+                      <Redo2 size={15} />
+                    </button>
+                    <button
+                      type="button"
                       aria-label="Copiar anotação"
                       title="Copiar conteúdo"
                       onClick={() => void handleCopyNote()}
@@ -845,12 +1148,45 @@ export default function AnotacoesPage() {
 
               {/* Cabeçalho Editorial da Nota */}
               <div className="notes-editor-header flex flex-col gap-2.5 flex-shrink-0">
-                <div className="flex items-center flex-wrap gap-2 text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                  <span className="notes-folder-pill">{selectedNote.folder}</span>
-                  <span className="inline-flex items-center gap-1">
-                    <Calendar className="w-3 h-3" />
-                    {formatTime(selectedNote.updated_at)}
-                  </span>
+                <div className="notes-editor-meta flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center flex-wrap gap-2 text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                    <span className="notes-folder-pill">{selectedNote.folder}</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Calendar className="w-3 h-3" />
+                      {formatTime(selectedNote.updated_at)}
+                    </span>
+                  </div>
+
+                  <div className="notes-mode-switch" role="group" aria-label="Modo de exibição da anotação">
+                    <button
+                      type="button"
+                      aria-pressed={editorMode === 'write'}
+                      onClick={() => setEditorMode('write')}
+                      title="Modo escrita"
+                    >
+                      <PenLine size={13} />
+                      <span>Escrever</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="notes-mode-split-btn"
+                      aria-pressed={editorMode === 'split'}
+                      onClick={() => setEditorMode('split')}
+                      title="Escrever e visualizar lado a lado"
+                    >
+                      <Columns2 size={13} />
+                      <span>Dividido</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={editorMode === 'preview'}
+                      onClick={() => setEditorMode('preview')}
+                      title="Visualização editorial formatada"
+                    >
+                      <Eye size={13} />
+                      <span>Visualizar</span>
+                    </button>
+                  </div>
                 </div>
 
                 <textarea
@@ -858,23 +1194,75 @@ export default function AnotacoesPage() {
                   rows={1}
                   aria-label="Título da anotação"
                   value={selectedNote.title}
-                  onChange={(e) => handleUpdateNote(selectedNote.id, { title: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                    const mod = e.ctrlKey || e.metaKey;
+                    if (!mod || e.altKey) return;
+                    const k = e.key.toLowerCase();
+                    if (k === 'z' && !e.shiftKey) {
+                      if ((titleHistoryRef.current.get(selectedNote.id)?.past.length ?? 0) > 0) {
+                        e.preventDefault();
+                        applyTitleUndoRedo('undo');
+                      }
+                    } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
+                      if ((titleHistoryRef.current.get(selectedNote.id)?.future.length ?? 0) > 0) {
+                        e.preventDefault();
+                        applyTitleUndoRedo('redo');
+                      }
+                    }
+                  }}
+                  onChange={(e) => {
+                    const prev = selectedNote.title || '';
+                    const next = e.target.value;
+                    const pos = e.currentTarget.selectionStart ?? prev.length;
+                    const prevPos = Math.max(0, Math.min(prev.length, pos - (next.length - prev.length)));
+                    recordHistorySnapshot(titleHistoryRef.current, selectedNote.id, prev, next, prevPos, prevPos);
+                    handleUpdateNote(selectedNote.id, { title: next });
+                  }}
                   placeholder="Título da anotação..."
                   className="notes-title font-bold leading-tight bg-transparent border-0 outline-none w-full break-words whitespace-normal"
                 />
 
-                {/* Barra de Inserção Rápida */}
-                <div className="notes-quick-bar" aria-label="Inserção rápida">
-                  <button type="button" onClick={() => insertSnippet('• ')}>
+                {/* Barra de Formatação Editorial Doo Doo */}
+                <div className="notes-quick-bar" aria-label="Formatação e inserção rápida">
+                  <button type="button" data-kind="icon" aria-label="Título" title="Título de seção (#)" onClick={() => applyLinePrefix('# ')}>
+                    <Heading1 size={14} />
+                  </button>
+                  <button type="button" data-kind="icon" aria-label="Subtítulo" title="Subtítulo (##)" onClick={() => applyLinePrefix('## ')}>
+                    <Heading2 size={14} />
+                  </button>
+                  <span className="notes-toolbar-sep" aria-hidden="true" />
+                  <button type="button" data-kind="icon" aria-label="Negrito" title="Negrito (Ctrl+B)" onClick={() => applyInlineFormat('**', 'negrito')}>
+                    <Bold size={14} />
+                  </button>
+                  <button type="button" data-kind="icon" aria-label="Itálico" title="Itálico (Ctrl+I)" onClick={() => applyInlineFormat('*', 'itálico')}>
+                    <Italic size={14} />
+                  </button>
+                  <button type="button" data-kind="icon" aria-label="Tachado" title="Tachado (Ctrl+Shift+S)" onClick={() => applyInlineFormat('~~', 'tachado')}>
+                    <Strikethrough size={14} />
+                  </button>
+                  <button type="button" data-kind="icon" aria-label="Destacar" title="Destacar na cor do tema (Ctrl+Shift+H)" onClick={() => applyInlineFormat('==', 'destaque')}>
+                    <Highlighter size={14} />
+                  </button>
+                  <button type="button" data-kind="icon" aria-label="Código" title="Código inline" onClick={() => applyInlineFormat('`', 'código')}>
+                    <Code size={14} />
+                  </button>
+                  <span className="notes-toolbar-sep" aria-hidden="true" />
+                  <button type="button" title="Bloco de citação (>)" onClick={() => applyLinePrefix('> ')}>
+                    <Quote size={13} />
+                    <span>Citação</span>
+                  </button>
+                  <button type="button" title="Inserir tópico (Shift+Enter continua o tópico na linha abaixo)" onClick={() => insertSnippet('• ')}>
                     <List size={13} />
                     <span>Tópico</span>
                   </button>
-                  <button type="button" onClick={() => insertSnippet('[ ] ')}>
+                  <button type="button" title="Inserir checklist (Shift+Enter continua o checklist na linha abaixo)" onClick={() => insertSnippet('[ ] ')}>
                     <ListChecks size={13} />
                     <span>Checklist</span>
                   </button>
                   <button
                     type="button"
+                    title="Inserir data e hora atual"
                     onClick={() =>
                       insertSnippet(
                         `${new Date().toLocaleDateString('pt-BR')} ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} — `
@@ -884,7 +1272,7 @@ export default function AnotacoesPage() {
                     <Clock size={13} />
                     <span>Data e hora</span>
                   </button>
-                  <button type="button" onClick={() => insertSnippet('\n──────────────\n')}>
+                  <button type="button" title="Inserir linha divisória" onClick={() => insertSnippet('\n---\n')}>
                     <Minus size={13} />
                     <span>Divisor</span>
                   </button>
@@ -892,28 +1280,110 @@ export default function AnotacoesPage() {
               </div>
 
               {/* Corpo da Anotação */}
-              <div className="notes-content min-w-0 flex-1 flex min-h-0 flex-col">
-                <textarea
-                  key={selectedNote.id}
-                  ref={noteContentRef}
-                  aria-label="Conteúdo da anotação"
-                  value={selectedNote.content || ''}
-                  onChange={(e) => {
-                    rememberContentSelection(e.currentTarget);
-                    handleUpdateNote(selectedNote.id, { content: e.target.value });
-                  }}
-                  onSelect={(e) => rememberContentSelection(e.currentTarget)}
-                  onFocus={(e) => rememberContentSelection(e.currentTarget)}
-                  onBlur={(e) => rememberContentSelection(e.currentTarget)}
-                  placeholder="Comece a escrever suas ideias, atas ou rascunhos aqui..."
-                  className="w-full flex-1 outline-none resize-none bg-transparent custom-scrollbar"
-                />
+              <div className="notes-content min-w-0 flex-1 flex min-h-0 flex-col" data-mode={editorMode}>
+                {editorMode !== 'preview' && (
+                  <textarea
+                    key={selectedNote.id}
+                    ref={noteContentRef}
+                    aria-label="Conteúdo da anotação"
+                    value={selectedNote.content || ''}
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                      if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                        const el = e.currentTarget;
+                        const current = selectedNote.content || '';
+                        const start = el.selectionStart ?? current.length;
+                        const end = el.selectionEnd ?? start;
+                        const lineStart = start === 0 ? 0 : current.lastIndexOf('\n', start - 1) + 1;
+                        const lineBeforeCaret = current.slice(lineStart, start);
+                        const checklistMatch = lineBeforeCaret.match(/^(\s*)\[(?: |x|X)?\](?:\s|$)/);
+                        const bulletMatch = lineBeforeCaret.match(/^(\s*)(•|-|\*)(?:\s|$)/);
+                        const continuation = checklistMatch
+                          ? `${checklistMatch[1]}[ ] `
+                          : bulletMatch
+                            ? `${bulletMatch[1]}${bulletMatch[2]} `
+                            : null;
+                        if (continuation) {
+                          e.preventDefault();
+                          const inserted = '\n' + continuation;
+                          const next = current.slice(0, start) + inserted + current.slice(end);
+                          const caret = start + inserted.length;
+                          recordHistorySnapshot(contentHistoryRef.current, selectedNote.id, current, next, start, end, true);
+                          contentSelection.current = { noteId: selectedNote.id, start: caret, end: caret };
+                          pendingContentInsertion.current = {
+                            noteId: selectedNote.id,
+                            el,
+                            content: next,
+                            start: caret,
+                            end: caret,
+                            scrollTop: el.scrollTop,
+                            scrollLeft: el.scrollLeft,
+                          };
+                          handleUpdateNote(selectedNote.id, { content: next });
+                          return;
+                        }
+                      }
+                      const mod = e.ctrlKey || e.metaKey;
+                      if (!mod || e.altKey) return;
+                      const k = e.key.toLowerCase();
+                      if (k === 'b' && !e.shiftKey) {
+                        e.preventDefault();
+                        applyInlineFormat('**', 'negrito');
+                      } else if (k === 'i' && !e.shiftKey) {
+                        e.preventDefault();
+                        applyInlineFormat('*', 'itálico');
+                      } else if (k === 'h' && e.shiftKey) {
+                        e.preventDefault();
+                        applyInlineFormat('==', 'destaque');
+                      } else if (k === 's' && e.shiftKey) {
+                        e.preventDefault();
+                        applyInlineFormat('~~', 'tachado');
+                      } else if (k === 'z' && !e.shiftKey) {
+                        if ((contentHistoryRef.current.get(selectedNote.id)?.past.length ?? 0) > 0) {
+                          e.preventDefault();
+                          applyContentUndoRedo('undo');
+                        }
+                      } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
+                        if ((contentHistoryRef.current.get(selectedNote.id)?.future.length ?? 0) > 0) {
+                          e.preventDefault();
+                          applyContentUndoRedo('redo');
+                        }
+                      }
+                    }}
+                    onChange={(e) => {
+                      const prev = selectedNote.content || '';
+                      const next = e.target.value;
+                      const sel = contentSelection.current?.noteId === selectedNote.id ? contentSelection.current : null;
+                      const prevStart = sel ? Math.min(prev.length, sel.start) : Math.max(0, Math.min(prev.length, (e.currentTarget.selectionStart ?? prev.length) - (next.length - prev.length)));
+                      const prevEnd = sel ? Math.min(prev.length, sel.end) : prevStart;
+                      recordHistorySnapshot(contentHistoryRef.current, selectedNote.id, prev, next, prevStart, prevEnd);
+                      rememberContentSelection(e.currentTarget);
+                      handleUpdateNote(selectedNote.id, { content: next });
+                    }}
+                    onSelect={(e) => rememberContentSelection(e.currentTarget)}
+                    onFocus={(e) => {
+                      rememberContentSelection(e.currentTarget);
+                      if (window.matchMedia('(max-width:1023px)').matches) {
+                        const target = e.currentTarget;
+                        window.setTimeout(() => target.scrollIntoView({ block: 'nearest' }), 180);
+                      }
+                    }}
+                    onBlur={(e) => rememberContentSelection(e.currentTarget)}
+                    placeholder="Comece a escrever suas ideias, atas ou rascunhos aqui..."
+                    className="w-full flex-1 outline-none resize-none bg-transparent custom-scrollbar"
+                  />
+                )}
+                {editorMode !== 'write' && (
+                  <div className="notes-preview-pane flex-1 custom-scrollbar" aria-label="Prévia formatada da anotação">
+                    <NoteMarkdownPreview content={selectedNote.content || ''} onToggleChecklistLine={togglePreviewChecklistLine} />
+                  </div>
+                )}
               </div>
 
               {/* Rodapé do Documento */}
               <div className="notes-footer border-t flex items-center justify-between text-xs gap-3 flex-shrink-0" style={{ borderColor: 'var(--border-input)' }}>
                 <span className="font-medium" style={{ color: 'var(--text-muted)' }}>
-                  {selectedWordCount} {selectedWordCount === 1 ? 'palavra' : 'palavras'} · {selectedCharCount} caracteres · Documento privado
+                  {selectedWordCount} {selectedWordCount === 1 ? 'palavra' : 'palavras'} · {selectedCharCount} caracteres · Ctrl+B · Ctrl+I · Shift+Enter
                 </span>
 
                 <button

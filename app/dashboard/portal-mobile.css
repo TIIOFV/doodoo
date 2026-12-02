@@ -17,6 +17,7 @@
  .portal-bottom-nav a > span { font-size:10px; letter-spacing:0; text-align:center; }
  .app-shell[data-chat-open=true] .portal-bottom-nav { display:none; }
  [data-keyboard-open=true] .portal-bottom-nav { display:none !important; }
+ [data-keyboard-open=true] .app-shell:has(.notes-editor) .portal-page-header { display:none !important; }
  [data-keyboard-open=true] .pb-safe { padding-bottom:8px; }
  .app-shell input:not([type=checkbox]):not([type=radio]),.app-shell textarea,.app-shell select,.modal-panel input:not([type=checkbox]):not([type=radio]),.modal-panel textarea,.modal-panel select { font-size:16px; }
  .app-shell h1,.app-shell h2,.app-shell h3 { overflow-wrap:anywhere; }
