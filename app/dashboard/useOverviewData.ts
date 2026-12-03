@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { portalDayKey, serverNowDate, serverNowMs } from '../lib/serverClock';
 import { supabase } from '../lib/supabase';
@@ -26,7 +26,7 @@ export function useOverviewData(){
     let debounce:ReturnType<typeof setTimeout>;
     if(previousAccess.current!==accessKey){freshness.current={};previousAccess.current=accessKey;}
     const load=async(requested:readonly Module[],force=false)=>{
-      const wanted=requested.filter(key=>allowed.includes(key)&&(force||Date.now()-(freshness.current[key]||0)>30000));
+      const wanted=requested.filter(key=>allowed.includes(key)&&(force||Date.now()-(freshness.current[key]||0)>180_000));
       if(!wanted.length){if(alive)setLoading(false);return;}
       if(running){if(force)for(const key of wanted)queued.add(key);return;}
       running=true;setRefreshing(true);
@@ -62,8 +62,9 @@ export function useOverviewData(){
     for(const key of modules)if(allowed.includes(key))channel.on('postgres_changes',{event:'*',schema:'public',table:key==='tarefas'?'doodoo_tarefas':key==='anotacoes'?'doodoo_notas':'doodoo_agenda'},()=>schedule(key));
     channel.subscribe();
     const visible=()=>{if(document.visibilityState==='visible')void load(modules);};
-    document.addEventListener('visibilitychange',visible);window.addEventListener('online',visible);window.addEventListener('focus',visible);
-    return()=>{alive=false;clearTimeout(debounce);refreshRef.current=()=>{};void supabase.removeChannel(channel);document.removeEventListener('visibilitychange',visible);window.removeEventListener('online',visible);window.removeEventListener('focus',visible);};
+    const online=()=>{if(document.visibilityState==='visible')void load(modules,true);};
+    document.addEventListener('visibilitychange',visible);window.addEventListener('online',online);window.addEventListener('focus',visible);
+    return()=>{alive=false;clearTimeout(debounce);refreshRef.current=()=>{};void supabase.removeChannel(channel);document.removeEventListener('visibilitychange',visible);window.removeEventListener('online',online);window.removeEventListener('focus',visible);};
   },[accessKey,profile,allowed]);
   const refresh=useCallback(()=>refreshRef.current(),[]);
   return {data:{...data,profile,allowed,tasks:allowed.includes('tarefas')?data.tasks:[],notes:allowed.includes('anotacoes')?data.notes:[],events:allowed.includes('agenda')?data.events:[]},loading,refreshing,refresh};

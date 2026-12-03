@@ -15,17 +15,24 @@ async function read<T>(client: SupabaseClient, userId: string, key: string, load
   let scope = users.get(userId);
   if (!scope) { scope = { active: true, entries: new Map() }; users.set(userId, scope); }
   let entry = scope.entries.get(key);
+  const now = Date.now();
+  for (const [oldKey, oldEntry] of scope.entries) {
+    if (oldKey !== key && !oldEntry.pending && oldEntry.value !== undefined && now - oldEntry.at >= TTL_MS) {
+      oldEntry.value = undefined;
+      scope.entries.delete(oldKey);
+    }
+  }
   if (!entry) {
     // Bound combinations left behind by membership changes during a long session.
-    if (scope.entries.size >= 32) {
+    if (scope.entries.size >= 8) {
       for (const [oldKey, oldEntry] of scope.entries) {
-        if (!oldEntry.pending) { scope.entries.delete(oldKey); break; }
+        if (!oldEntry.pending) { oldEntry.value = undefined; scope.entries.delete(oldKey); break; }
       }
     }
     entry = { version: 0, at: 0 }; scope.entries.set(key, entry);
   }
   const current = entry, owner = scope;
-  if (current.value !== undefined && Date.now() - current.at < TTL_MS) return structuredClone(current.value) as T;
+  if (current.value !== undefined && now - current.at < TTL_MS) return structuredClone(current.value) as T;
   if (!current.pending) {
     current.pending = (async () => {
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -55,6 +62,7 @@ export function invalidateChatReads(client: SupabaseClient, userId: string, tabl
   for (const [key, entry] of scope.entries) {
     if (table === 'messages' && key === 'channels') continue;
     entry.version++; entry.value = undefined;
+    if (!entry.pending) scope.entries.delete(key);
   }
 }
 
@@ -79,7 +87,7 @@ export function readChatRecentMessages(client: SupabaseClient, userId: string, c
   const key = JSON.stringify([unreadOnly ? 'unread' : 'recent', ids]);
   return read(client, userId, key, async () => {
     const rows: MessageRow[] = [];
-    const sevenDaysAgo = serverNowDate(); sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+    const sevenDaysAgo = serverNowDate(); sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7); sevenDaysAgo.setMinutes(0, 0, 0);
     // Bound IN lists too; exact counts do not depend on a server-wide row limit.
     for (let start = 0; start < ids.length; start += 100) {
       let cursor: { created_at: string; id: string } | undefined;

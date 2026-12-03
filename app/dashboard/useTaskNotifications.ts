@@ -11,7 +11,7 @@ export function useTaskNotifications(user: { user_id: string; nome: string; seto
     const actor = { user_id: userId, nome: name, setor: sector };
     const key = `doodoo:task-checkpoints:v1:${userId}:${sector}`;
     let checkpoints: Record<string, TaskCheckpoint> = {};
-    let initialized = false, active = true, syncing = false;
+    let initialized = false, active = true, syncing = false, realtimeSubscribed = false, lastSyncedAt = 0;
     const queued: NotificationTask[] = [];
     try {
       const saved = JSON.parse(localStorage.getItem(key) || 'null');
@@ -46,6 +46,7 @@ export function useTaskNotifications(user: { user_id: string; nome: string; seto
         for (const task of data) receive(task, initialized);
         for (const id of Object.keys(checkpoints)) if (!ids.has(id)) delete checkpoints[id];
         initialized = true;
+        lastSyncedAt = Date.now();
         // Events received during the snapshot must not be lost or applied out of order.
         for (const task of queued.splice(0)) receive(task, true);
         persist();
@@ -59,15 +60,25 @@ export function useTaskNotifications(user: { user_id: string; nome: string; seto
         const task = payload.new as NotificationTask;
         if (syncing || !initialized) queued.push(task);
         else { receive(task, true); persist(); }
-      }).subscribe(status => { if (status === 'SUBSCRIBED') void sync(); });
-    const onFocus = () => { if (document.visibilityState === 'visible') void sync(); };
+      }).subscribe(status => {
+        realtimeSubscribed = status === 'SUBSCRIBED';
+        if (realtimeSubscribed) void sync();
+      });
+    const onFocus = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (realtimeSubscribed && Date.now() - lastSyncedAt < 180_000) return;
+      void sync();
+    };
+    const onOnline = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastSyncedAt >= 5_000) void sync();
+    };
     window.addEventListener('focus', onFocus);
-    window.addEventListener('online', onFocus);
+    window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onFocus);
     return () => {
       active = false;
       window.removeEventListener('focus', onFocus);
-      window.removeEventListener('online', onFocus);
+      window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onFocus);
       void supabase.removeChannel(channel);
     };

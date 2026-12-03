@@ -3,6 +3,7 @@ import './chat-workspace.css';
 import { readHistoryPage, readInitialHistory, type HistoryCursor } from '../../lib/chatHistory';
 import { primaryActionStyle } from '@/app/components/BrandMark';
 import dynamic from 'next/dynamic';
+import ChatMediaImage from './ChatMediaImage';
 const ChatGameModal = dynamic(() => import('./ChatGameModal'));
 import { useChatTyping } from './useChatTyping';
 import { PortalPresenceContext } from '../usePortalPresence';
@@ -145,6 +146,14 @@ function ChatWorkspace() {
   const dialogAction = useDialogAction();
   const recordActions = useRecordActions();
   const seenMessageIds = useRef(new Set<string>());
+  const markMessageSeen = useCallback((id: string) => {
+    const seen = seenMessageIds.current;
+    seen.add(id);
+    if (seen.size > 1500) {
+      const oldest = seen.values().next().value;
+      if (oldest) seen.delete(oldest);
+    }
+  }, []);
   const stickToBottom = useRef(true);
   const directRequests = useRef(new Map<string, Promise<ChannelRow>>());
 
@@ -218,6 +227,7 @@ function ChatWorkspace() {
   const [replyingTo, setReplyingTo] = useState<ReplyInfo | null>(null);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] = useState<{ url: string; fileName?: string } | null>(null);
+  const resolvedMediaUrlsRef = useRef<Map<string, string>>(new Map());
   const [buzzCooldownUntil, setBuzzCooldownUntil] = useState<Record<string, number>>({});
   const buzzCooldownRef = useRef<Record<string, number>>({});
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
@@ -554,6 +564,7 @@ function ChatWorkspace() {
     setMessagesError(false);
     const seteDias = serverNowDate();
     seteDias.setDate(seteDias.getDate() - 7);
+    seteDias.setMinutes(0, 0, 0);
 
     const focusedId = new URLSearchParams(window.location.search).get('messageId');
     return readInitialHistory(supabase, channelId, seteDias.toISOString(), focusedId)
@@ -571,7 +582,7 @@ function ChatWorkspace() {
     if (msgData) {
       setHistoryCursor(cursor);
       setOlderFailed(false);
-      msgData.forEach(m=>seenMessageIds.current.add(m.id));
+      msgData.forEach(m => markMessageSeen(m.id));
       const mapped = msgData.map(mapDbToMessage);
       const pending=currentUser?pendingOutgoing(currentUser.user_id).filter(m=>m.canal_id===channelId):[];
       if(currentUser)confirmOutgoing(currentUser.user_id,msgData.map(row=>row.id));
@@ -610,21 +621,21 @@ function ChatWorkspace() {
       }
     }
     });
-  }, [mergeMetadata, notifyBell]);
+  }, [mergeMetadata, notifyBell, markMessageSeen]);
 
   const loadOlderMessages = async () => {
     const channelId = activeChatIdRef.current;
     if (!channelId || !historyCursor || olderRequest.current || messagesLoading) return;
     const request = messageRequest.current;
     olderRequest.current = true; setOlderBusy(true); setOlderFailed(false);
-    const since = serverNowDate(); since.setDate(since.getDate() - 7);
+    const since = serverNowDate(); since.setDate(since.getDate() - 7); since.setMinutes(0, 0, 0);
     try {
       const page = await readHistoryPage(supabase, channelId, since.toISOString(), historyCursor);
       if (activeChatIdRef.current !== channelId || request !== messageRequest.current) return;
       const first = messageListRef.current?.querySelector<HTMLElement>('[data-message-id]');
       historyAnchor.current = first ? { id: first.dataset.messageId!, top: first.getBoundingClientRect().top } : null;
       stickToBottom.current = false;
-      for (const row of page.rows) seenMessageIds.current.add(row.id);
+      for (const row of page.rows) markMessageSeen(row.id);
       setActiveMessages(previous => [...page.rows.filter(row => !previous.some(message => message.id === row.id)).map(mapDbToMessage), ...previous]);
       setHistoryCursor(page.next);
       if (currentUser?.read_receipts === true) {
@@ -667,14 +678,22 @@ function ChatWorkspace() {
     const channelName = `chat_sync_${userId}_${Math.random().toString(36).substring(7)}`;
 
     let receivingMessages = true;
+    const nonMemberChannels = new Map<string, number>();
     const receiveChatMessage = async (row: MessageRow) => {
         const currentUser = currentUserRef.current;
         if (!receivingMessages) return;
         const incoming = mapDbToMessage(row);
         if(seenMessageIds.current.has(incoming.id))return;
         if (!channelsRef.current.some(channel => channel.id === incoming.canal_id)) {
+          const checkedAt = nonMemberChannels.get(incoming.canal_id) || 0;
+          if (Date.now() - checkedAt < 300_000) return;
           const { data: channel } = await supabase.from('doodoo_canais').select('*').eq('id', incoming.canal_id).maybeSingle();
-          if (!receivingMessages || !channel?.membros?.some((member: Member) => member.user_id === userId)) return;
+          if (!receivingMessages) return;
+          if (!channel?.membros?.some((member: Member) => member.user_id === userId)) {
+            nonMemberChannels.set(incoming.canal_id, Date.now());
+            return;
+          }
+          nonMemberChannels.delete(channel.id);
           const peer = channel.membros.find((member: Member) => member.user_id !== userId);
           const added: ChatChannel = { id: channel.id, name: channel.is_direct ? peer?.name || incoming.sender : channel.nome,
             isGroup: channel.is_group, isDirect: channel.is_direct, members: channel.membros,
@@ -682,7 +701,7 @@ function ChatWorkspace() {
           setChannels(previous => previous.some(item => item.id === channel.id) ? previous : [...previous, added]);
         }
         if(seenMessageIds.current.has(incoming.id))return;
-        seenMessageIds.current.add(incoming.id);
+        markMessageSeen(incoming.id);
         clearTypingSender(incoming.canal_id, incoming.sender_id);
         const currentActiveId = activeChatIdRef.current;
 
@@ -785,6 +804,7 @@ function ChatWorkspace() {
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'doodoo_canais' }, (payload) => {
         const newChannel = payload.new;
+        if (newChannel?.id) nonMemberChannels.delete(newChannel.id);
         if (Array.isArray(newChannel.membros) && newChannel.membros.some((m: Member) => m.user_id === userId)) {
           setChannels(prev => {
             if (prev.some(c => c.id === newChannel.id)) return prev;
@@ -806,6 +826,7 @@ function ChatWorkspace() {
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'doodoo_canais' }, (payload) => {
         const updated = payload.new;
+        if (updated?.id) nonMemberChannels.delete(updated.id);
         const members=Array.isArray(updated.membros)?updated.membros:[];
         const remains=members.some((m:Member)=>m.user_id===userId);
         setChannels(prev => remains?prev.map(c => c.id === updated.id ? { ...c, foto_url: updated.foto_url, members, name: c.isDirect ? c.name : updated.nome } : c):prev.filter(c=>c.id!==updated.id));
@@ -821,7 +842,7 @@ function ChatWorkspace() {
       .subscribe(status=>{setChatConnection(status==='SUBSCRIBED'?'Conectado':status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'?'Reconectando…':'Conectando…');const id=activeChatIdRef.current;if(status==='SUBSCRIBED'){if(subscribed&&id&&!id.startsWith('temp_chat_'))void fetchMessagesForActiveChannel(id);subscribed=true;}});
 
     return () => { receivingMessages = false; window.removeEventListener('doodoo:chat_message_received', onCommittedMessage); void supabase.removeChannel(globalSub); };
-  }, [userId, scrollToBottom, mergeMetadata, notifyBell, fetchMessagesForActiveChannel, clearTypingSender, setActiveChatId]);
+  }, [userId, scrollToBottom, mergeMetadata, notifyBell, fetchMessagesForActiveChannel, clearTypingSender, setActiveChatId, markMessageSeen]);
 
   const resolveChannel = async (requestedId:string,seed?:ChatChannel) => {
     if(!currentUser||!requestedId)throw new Error('Selecione uma conversa válida.');
@@ -1230,7 +1251,7 @@ function ChatWorkspace() {
 
       const { data: signedUrlData, error: signedUrlError } = await supabase.storage
         .from('chat_midia')
-        .createSignedUrl(filePath, 15 * 60);
+        .createSignedUrl(filePath, 60 * 60);
 
       if (signedUrlError) {
         notifyBell('Prévia indisponível', 'O arquivo será anexado pelo identificador. Abra o anexo para tentar renovar o acesso.');
@@ -1703,7 +1724,7 @@ function ChatWorkspace() {
                     >
                       <div className="chat-avatar relative flex-shrink-0">
                         {colab.avatar_url ? (
-                          <img src={colab.avatar_url} alt="" className="w-10 h-10 rounded-xl object-cover border" style={{ borderColor: 'var(--border-input)' }} />
+                          <img src={colab.avatar_url} alt="" loading="lazy" decoding="async" className="w-10 h-10 rounded-xl object-cover border" style={{ borderColor: 'var(--border-input)' }} />
                         ) : (
                           <div className="w-10 h-10 rounded-xl text-white font-semibold flex items-center justify-center text-xs" style={primaryActionStyle}>
                             {getInitials(colab.nome)}
@@ -1783,9 +1804,9 @@ function ChatWorkspace() {
                         <Megaphone className={`w-5 h-5 ${isActive ? 'text-white' : ''}`} />
                       </div>
                     ) : chat.foto_url ? (
-                      <img src={chat.foto_url} alt="" className="w-11 h-11 rounded-xl object-cover border" style={{ borderColor: 'var(--border-input)' }} />
+                      <img src={chat.foto_url} alt="" loading="lazy" decoding="async" className="w-11 h-11 rounded-xl object-cover border" style={{ borderColor: 'var(--border-input)' }} />
                     ) : peerForChannel?.avatar_url ? (
-                      <img src={peerForChannel.avatar_url} alt="" className="w-11 h-11 rounded-xl object-cover border" style={{ borderColor: 'var(--border-input)' }} />
+                      <img src={peerForChannel.avatar_url} alt="" loading="lazy" decoding="async" className="w-11 h-11 rounded-xl object-cover border" style={{ borderColor: 'var(--border-input)' }} />
                     ) : (
                       <div className="w-11 h-11 rounded-xl text-white font-semibold flex items-center justify-center text-xs" style={primaryActionStyle}>
                         {getInitials(displayName)}
@@ -2136,27 +2157,26 @@ function ChatWorkspace() {
                               </button>
                             )}
 
-                            {msg.type === 'image' && !msg.mediaUrl && msg.metadata?.storagePath ? (
-                              <a
-                                href="#"
-                                onClick={(event) => {
-                                  void openAttachment(event, msg);
-                                }}
-                                className="underline"
-                              >
-                                Abrir imagem
-                              </a>
-                            ) : msg.type === 'image' && msg.mediaUrl ? (
+                            {msg.type === 'image' && (msg.mediaUrl || msg.metadata?.storagePath) ? (
                               <button
                                 type="button"
-                                onClick={() => setLightboxImage({ url: msg.mediaUrl!, fileName: msg.fileName || 'imagem.png' })}
+                                onClick={() => {
+                                  const freshUrl = resolvedMediaUrlsRef.current.get(msg.id) || msg.mediaUrl;
+                                  if (freshUrl) setLightboxImage({ url: freshUrl, fileName: msg.fileName || 'imagem.png' });
+                                }}
                                 className="space-y-1 mb-1.5 block cursor-zoom-in text-left"
                                 aria-label="Ampliar imagem"
                               >
-                                <img
-                                  src={msg.mediaUrl}
+                                <ChatMediaImage
+                                  mediaUrl={msg.mediaUrl}
+                                  storagePath={msg.metadata?.storagePath}
+                                  canalId={msg.canal_id}
+                                  senderId={msg.sender_id}
                                   alt="Mídia"
                                   className="max-w-full sm:max-w-xs max-h-64 object-cover rounded-xl border border-black/10 hover:opacity-95 transition-opacity"
+                                  onResolvedUrl={(freshUrl) => {
+                                    resolvedMediaUrlsRef.current.set(msg.id, freshUrl);
+                                  }}
                                 />
                               </button>
                             ) : msg.type === 'file' ? (
@@ -2802,6 +2822,8 @@ function ChatWorkspace() {
                 <img
                   src={activeChat.foto_url}
                   alt=""
+                  loading="lazy"
+                  decoding="async"
                   className="w-20 h-20 mx-auto rounded-2xl object-cover border"
                   style={{ borderColor: 'var(--border-input)' }}
                 />
@@ -2809,6 +2831,8 @@ function ChatWorkspace() {
                 <img
                   src={directPeer.avatar_url}
                   alt=""
+                  loading="lazy"
+                  decoding="async"
                   className="w-20 h-20 mx-auto rounded-2xl object-cover border"
                   style={{ borderColor: 'var(--border-input)' }}
                 />
@@ -2946,6 +2970,8 @@ function ChatWorkspace() {
                                 <img
                                   src={memberProfile.avatar_url}
                                   alt=""
+                                  loading="lazy"
+                                  decoding="async"
                                   className="w-9 h-9 rounded-xl object-cover border"
                                   style={{ borderColor: 'var(--border-input)' }}
                                 />
@@ -3050,20 +3076,33 @@ function ChatWorkspace() {
               {infoTab === 'media' && (
                 <div className="grid grid-cols-2 gap-2.5">
                   {activeMessages
-                    .filter((m) => m.type === 'image' && m.mediaUrl && !m.deleted)
+                    .filter((m) => m.type === 'image' && (m.mediaUrl || m.metadata?.storagePath) && !m.deleted)
                     .map((m) => (
-                      <a
+                      <button
+                        type="button"
                         key={m.id}
-                        href={m.mediaUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="rounded-xl overflow-hidden border aspect-square hover:opacity-95 transition-opacity cursor-pointer block"
+                        onClick={() => {
+                          const freshUrl = resolvedMediaUrlsRef.current.get(m.id) || m.mediaUrl;
+                          if (freshUrl) setLightboxImage({ url: freshUrl, fileName: m.fileName || 'imagem.png' });
+                        }}
+                        className="rounded-xl overflow-hidden border aspect-square hover:opacity-95 transition-opacity cursor-pointer block p-0 text-left"
                         style={{ borderColor: 'var(--border-input)' }}
+                        aria-label="Ampliar imagem compartilhada"
                       >
-                        <img src={m.mediaUrl} alt="Mídia" className="w-full h-full object-cover" />
-                      </a>
+                        <ChatMediaImage
+                          mediaUrl={m.mediaUrl}
+                          storagePath={m.metadata?.storagePath}
+                          canalId={m.canal_id}
+                          senderId={m.sender_id}
+                          alt="Mídia"
+                          className="w-full h-full object-cover"
+                          onResolvedUrl={(freshUrl) => {
+                            resolvedMediaUrlsRef.current.set(m.id, freshUrl);
+                          }}
+                        />
+                      </button>
                     ))}
-                  {activeMessages.filter((m) => m.type === 'image' && m.mediaUrl && !m.deleted).length === 0 && (
+                  {activeMessages.filter((m) => m.type === 'image' && (m.mediaUrl || m.metadata?.storagePath) && !m.deleted).length === 0 && (
                     <p className="col-span-2 text-center font-medium text-xs py-6" style={{ color: 'var(--text-muted)' }}>
                       Sem ficheiros de média partilhados.
                     </p>

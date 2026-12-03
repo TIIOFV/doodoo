@@ -107,8 +107,38 @@ export function PwaProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.dataset.displayMode = installed ? 'standalone' : 'browser';
+    if (!installed) {
+      return () => {
+        delete document.documentElement.dataset.displayMode;
+      };
+    }
+
+    // Prevent accidental pinch-zoom and iOS Safari gesture zoom inside the installed standalone PWA
+    // while keeping scrolling, typing, taps, and photo Lightbox zoom working normally.
+    const isInsideLightbox = (target: EventTarget | null) =>
+      target instanceof Element && Boolean(target.closest('[aria-label="Visualização da imagem"]'));
+
+    const onGesture = (event: Event) => {
+      if (isInsideLightbox(event.target)) return;
+      event.preventDefault();
+    };
+
+    const onTouchMove = (event: TouchEvent) => {
+      if (event.touches.length <= 1 || isInsideLightbox(event.target)) return;
+      event.preventDefault();
+    };
+
+    document.addEventListener('gesturestart', onGesture, { passive: false });
+    document.addEventListener('gesturechange', onGesture, { passive: false });
+    document.addEventListener('gestureend', onGesture, { passive: false });
+    document.addEventListener('touchmove', onTouchMove, { passive: false });
+
     return () => {
       delete document.documentElement.dataset.displayMode;
+      document.removeEventListener('gesturestart', onGesture);
+      document.removeEventListener('gesturechange', onGesture);
+      document.removeEventListener('gestureend', onGesture);
+      document.removeEventListener('touchmove', onTouchMove);
     };
   }, [installed]);
 

@@ -35,6 +35,8 @@ export function useAgendaNotifications(
 
     let active = true;
     let loading = false;
+    let realtimeSubscribed = false;
+    let lastLoadedAt = 0;
     let events: AgendaRow[] = [];
     const remindedKey = `doodoo:agenda-reminded:v1:${userId}`;
     const reminded = new Set<string>();
@@ -107,6 +109,7 @@ export function useAgendaNotifications(
         .gte('data', today)
         .order('data', { ascending: true });
       if (!active || error || !data) return;
+      lastLoadedAt = Date.now();
       events = (data as AgendaRow[]).filter(isVisibleToUser);
       checkUpcoming();
       } finally { loading = false; }
@@ -142,21 +145,32 @@ export function useAgendaNotifications(
         }
         checkUpcoming();
       })
-      .subscribe();
+      .subscribe((status) => {
+        const wasSubscribed = realtimeSubscribed;
+        realtimeSubscribed = status === 'SUBSCRIBED';
+        if (realtimeSubscribed && !wasSubscribed && lastLoadedAt > 0 && Date.now() - lastLoadedAt >= 5_000) {
+          void loadEvents();
+        }
+      });
 
     const interval = window.setInterval(checkUpcoming, 30_000);
     const onFocus = () => {
-      if (document.visibilityState === 'visible') void loadEvents();
+      if (document.visibilityState !== 'visible') return;
+      if (realtimeSubscribed && Date.now() - lastLoadedAt < 180_000) return;
+      void loadEvents();
+    };
+    const onOnline = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastLoadedAt >= 5_000) void loadEvents();
     };
     window.addEventListener('focus', onFocus);
-    window.addEventListener('online', onFocus);
+    window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onFocus);
 
     return () => {
       active = false;
       window.clearInterval(interval);
       window.removeEventListener('focus', onFocus);
-      window.removeEventListener('online', onFocus);
+      window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onFocus);
       void supabase.removeChannel(channel);
     };

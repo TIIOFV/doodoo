@@ -25,8 +25,8 @@ export function startChatMessageRecovery(options: {
     const hidden = document.visibilityState !== 'visible';
     // Realtime delivers immediately. HTTP is a safety net, with a faster
     // fallback when disconnected and backoff when the API itself is failing.
-    const interval = realtimeConnected ? (hidden ? 120_000 : 60_000) : (hidden ? 60_000 : 15_000);
-    timer = window.setTimeout(() => { void scan(); }, Math.min(120_000, interval * 2 ** Math.min(failures, 3)));
+    const interval = realtimeConnected ? (hidden ? 300_000 : 180_000) : (hidden ? 60_000 : 15_000);
+    timer = window.setTimeout(() => { void scan(); }, Math.min(300_000, interval * 2 ** Math.min(failures, 3)));
   };
 
   const scan = async () => {
@@ -41,7 +41,7 @@ export function startChatMessageRecovery(options: {
       if (!ids) throw new Error('Conversation list unavailable.');
       if (!ids.length) { failures = 0; options.status(false); return; }
       if (!bootstrapped) {
-        const sevenDaysAgo = serverNowDate(); sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+        const sevenDaysAgo = serverNowDate(); sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7); sevenDaysAgo.setMinutes(0, 0, 0);
         const { data, error } = await options.client.from('doodoo_mensagens').select('*')
           .in('canal_id', ids).neq('sender_id', options.userId).gte('created_at', sevenDaysAgo.toISOString())
           .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(30);
@@ -103,9 +103,14 @@ export function startChatMessageRecovery(options: {
     finally { pendingHints.delete(id); }
   };
 
-  const onReturn = () => { if (document.visibilityState === 'visible') void scan(); };
+  const onReturn = () => {
+    if (document.visibilityState !== 'visible') return;
+    if (realtimeConnected && bootstrapped && Date.now() - lastScanAt < 30_000) return;
+    void scan();
+  };
+  const onOnline = () => { if (document.visibilityState === 'visible') void scan(); };
   window.addEventListener('focus', onReturn);
-  window.addEventListener('online', onReturn);
+  window.addEventListener('online', onOnline);
   document.addEventListener('visibilitychange', onReturn);
   void scan();
   return {
@@ -122,7 +127,7 @@ export function startChatMessageRecovery(options: {
     },
     stop() {
       active = false; window.clearTimeout(timer);
-      window.removeEventListener('focus', onReturn); window.removeEventListener('online', onReturn);
+      window.removeEventListener('focus', onReturn); window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onReturn);
     },
   };

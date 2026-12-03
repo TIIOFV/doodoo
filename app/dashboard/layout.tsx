@@ -371,6 +371,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     let channelsCheckedAt = 0;
     let unreadCheckedAt = 0;
     let unreadRefreshing = false;
+    const nonMemberChannels = new Map<string, number>();
+    const pendingHintTimers = new Map<string, number>();
     const refreshUnread = async () => {
       if (unreadRefreshing || Date.now() - unreadCheckedAt < 180000 || window.location.pathname.startsWith('/dashboard/conversas')) return;
       unreadRefreshing = true;
@@ -417,6 +419,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       }
     } catch { /* Memory-only deduplication remains available. */ }
     const rememberChatMessage = (id: string) => {
+      const pendingTimer = pendingHintTimers.get(id);
+      if (pendingTimer !== undefined) {
+        window.clearTimeout(pendingTimer);
+        pendingHintTimers.delete(id);
+      }
       seenChatMessages.add(id);
       if (seenChatMessages.size > 1000) seenChatMessages.delete(seenChatMessages.values().next().value!);
       try { localStorage.setItem(seenStorageKey, JSON.stringify([...seenChatMessages])); } catch { /* Optional cache. */ }
@@ -427,6 +434,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
         // Always verify membership on unknown channels (covers newly created direct/group rooms for ALL message types)
         if (!meusCanaisRef.current.includes(msg.canal_id)) {
+          const checkedAt = nonMemberChannels.get(msg.canal_id) || 0;
+          if (Date.now() - checkedAt < 300_000) return;
           const { data } = await supabase
             .from('doodoo_canais')
             .select('id,nome,is_direct,membros')
@@ -434,8 +443,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             .maybeSingle();
           if (!listening) return;
           if (data?.membros?.some((m: { user_id: string }) => m.user_id === currentUser.user_id)) {
+            nonMemberChannels.delete(data.id);
             meusCanaisRef.current = [...new Set([...meusCanaisRef.current, data.id])];
             channelMetaRef.current.set(data.id, { id: data.id, nome: data.nome || 'Canal', is_direct: data.is_direct });
+          } else {
+            if (nonMemberChannels.size >= 64) {
+              const now = Date.now();
+              for (const [cid, ts] of nonMemberChannels) {
+                if (now - ts >= 300_000) nonMemberChannels.delete(cid);
+              }
+            }
+            nonMemberChannels.set(msg.canal_id, Date.now());
           }
         }
 
@@ -634,9 +652,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       void handleIncomingChatMessage(payload.new as MessageRow);
     });
     if (chatAllowed) globalListener
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'doodoo_mensagens' }, () => {
-        unreadCheckedAt = 0;
-        invalidateChatReads(supabase, currentUser.user_id, 'messages');
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'doodoo_mensagens' }, (payload) => {
+        const updated = payload.new as Partial<MessageRow> | undefined;
+        const affectsMyUnread =
+          !updated ||
+          updated.metadata?.deleted === true ||
+          Boolean(updated.metadata?.lidoPor?.includes(currentUser.nome));
+        if (affectsMyUnread) {
+          unreadCheckedAt = 0;
+          invalidateChatReads(supabase, currentUser.user_id, 'messages');
+        }
       })
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'doodoo_mensagens' }, () => {
         unreadCheckedAt = 0;
@@ -645,6 +670,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
     if (chatAllowed)
       globalListener.on('postgres_changes', { event: '*', schema: 'public', table: 'doodoo_canais' }, () => {
+        nonMemberChannels.clear();
         invalidateChatReads(supabase, currentUser.user_id);
         void refreshMyChannelsAndUnread(true);
       });
@@ -664,7 +690,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     const buzzChannel = chatAllowed
       ? supabase
           .channel('doodoo:buzz:global', { config: { broadcast: { self: false } } })
-          .on('broadcast', { event: 'message_committed' }, ({ payload }) => { void recovery?.hint(payload?.id); })
+          .on('broadcast', { event: 'message_committed' }, ({ payload }) => {
+            const id = payload?.id;
+            if (typeof id !== 'string' || !id || seenChatMessages.has(id) || pendingHintTimers.has(id)) return;
+            // Give Postgres Realtime a brief head start so healthy deliveries avoid redundant REST GET + OPTIONS logs.
+            const timerId = window.setTimeout(() => {
+              pendingHintTimers.delete(id);
+              if (listening && !seenChatMessages.has(id)) void recovery?.hint(id);
+            }, 800);
+            pendingHintTimers.set(id, timerId);
+          })
           .on('broadcast', { event: 'buzz' }, ({ payload }) => {
             const p = payload as {
               id?: string;
@@ -749,6 +784,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     };
     window.addEventListener('doodoo:chat_message_committed', onMessageCommitted);
     const onDirectoryChanged = () => {
+      nonMemberChannels.clear();
       invalidateChatReads(supabase, currentUser.user_id);
       void refreshMyChannelsAndUnread(true);
     };
@@ -763,6 +799,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
     return () => {
       listening = false;
+      for (const timerId of pendingHintTimers.values()) window.clearTimeout(timerId);
+      pendingHintTimers.clear();
       recovery?.stop();
       window.removeEventListener('doodoo:chat_directory_changed', onDirectoryChanged);
       window.removeEventListener('doodoo:chat_message_committed', onMessageCommitted);

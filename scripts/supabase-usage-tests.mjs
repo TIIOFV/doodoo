@@ -70,18 +70,18 @@ async function fixture() {
 }
 async function test(name, run) { if(process.env.DOO_TEST_FILTER&&!name.includes(process.env.DOO_TEST_FILTER))return;const s = await fixture(); try { await run(s); results.push({ name, status: 'PASS LOCAL MOCK' }); console.log('PASS', name); } finally { s.recovery.stop(); } }
 
-await test('healthy Realtime uses one periodic query per minute', async s => {
+await test('healthy Realtime uses one periodic query every three minutes', async s => {
   s.recovery.setRealtimeConnected(true); await s.flush();
   assert.equal(s.requests.length, 2);
-  await s.advance(59_999); assert.equal(s.requests.length, 2);
+  await s.advance(179_999); assert.equal(s.requests.length, 2);
   await s.advance(1); assert.equal(s.requests.length, 3);
-  await s.advance(240_000); assert.equal(s.requests.length, 7);
+  await s.advance(360_000); assert.equal(s.requests.length, 5);
 });
 await test('background polling slows down and offline polling makes no requests', async s => {
   s.doc.visibilityState = 'hidden'; s.recovery.setRealtimeConnected(true);
-  await s.flush(); await s.advance(119_999); assert.equal(s.requests.length, 2);
+  await s.flush(); await s.advance(299_999); assert.equal(s.requests.length, 2);
   await s.advance(1); assert.equal(s.requests.length, 3);
-  s.nav.onLine = false; await s.advance(360_000); assert.equal(s.requests.length, 3);
+  s.nav.onLine = false; await s.advance(600_000); assert.equal(s.requests.length, 3);
 });
 await test('disconnected Realtime keeps the faster recovery fallback', async s => {
   s.recovery.setRealtimeConnected(true); await s.flush();
@@ -91,6 +91,10 @@ await test('disconnected Realtime keeps the faster recovery fallback', async s =
 });
 await test('focus and visibility events coalesce instead of duplicating HTTP reads', async s => {
   s.recovery.setRealtimeConnected(true); await s.advance(3000);
+  // Rapid Alt+Tab returns inside the 30s cooldown skip redundant HTTP scans while Realtime is healthy.
+  s.emit('focus'); s.emit('visibilitychange'); await s.flush();
+  assert.equal(s.requests.length, 2);
+  await s.advance(27_000);
   s.emit('focus'); s.emit('visibilitychange'); await s.flush();
   assert.equal(s.requests.length, 3);
   s.emit('focus'); await s.flush(); assert.equal(s.requests.length, 3);
@@ -106,7 +110,7 @@ await test('HTTP failures back off and success restores the normal cadence', asy
 });
 await test('a burst above 200 messages is fully recovered without event delivery', async s => {
   for (let i = 0; i < 450; i++) s.rows.push({ id: 'message-' + i, created_at: new Date(Date.now()).toISOString(), metadata: {} });
-  s.recovery.setRealtimeConnected(true); await s.advance(60_000);
+  s.recovery.setRealtimeConnected(true); await s.advance(180_000);
   assert.equal(s.received.length, 450);
   assert.equal(s.requests.length, 5);
 });

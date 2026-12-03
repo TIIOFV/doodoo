@@ -231,6 +231,12 @@ function scheduleBuzzSynth(ctx: AudioContext, peakGain: number) {
     harmGain.connect(gain);
     gain.connect(ctx.destination);
 
+    osc1.onended = () => {
+      osc1.disconnect();
+      osc2.disconnect();
+      harmGain.disconnect();
+      gain.disconnect();
+    };
     osc1.start(start);
     osc2.start(start);
     osc1.stop(start + duration + 0.02);
@@ -296,6 +302,10 @@ export function playBuzzSentSound(userId: string) {
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
     osc.connect(gain);
     gain.connect(context.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
     osc.start(now);
     osc.stop(now + 0.16);
     return true;

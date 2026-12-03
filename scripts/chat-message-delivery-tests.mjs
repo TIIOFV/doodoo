@@ -101,7 +101,7 @@ await test('periodic recovery handles old senders when both database events and 
   const receiver = await open(s.a, '/dashboard', true);
   const text = 'Recuperação sem nenhum aviso em tempo real.';
   await post(receiver, row(s, 'recovered-missing-event', text));
-  await receiver.clock.fastForward(61000);
+  await receiver.clock.fastForward(181000);
   await waitNotice(receiver, s, text);
   await poll(() => receiver.evaluate(() => window.__nativeItems.some(item => item.tag === 'chat:recovered-missing-event')), 'Recovered message has no popup');
   assert.equal((await saved(receiver, s.a)).filter(item => item.eventKey === 'chat:recovered-missing-event').length, 1);

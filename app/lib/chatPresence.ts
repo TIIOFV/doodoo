@@ -2,8 +2,9 @@ import { formatPortalDate, formatPortalTime, portalDayKey, serverNowMs } from '.
 
 export type UserStatusType = 'online' | 'ausente' | 'ocupado' | 'indisponivel' | 'offline';
 
-export const PRESENCE_HEARTBEAT_MS = 60_000;
-export const PRESENCE_TTL_MS = 180_000;
+export const PRESENCE_HEARTBEAT_MS = 120_000;
+export const PRESENCE_TTL_MS = 300_000;
+export const PRESENCE_AWAY_TTL_MS = 4 * 60 * 60 * 1000;
 export const PRESENCE_IDLE_MS = 180_000;
 export const PRESENCE_HIDDEN_GRACE_MS = 30_000;
 
@@ -25,13 +26,17 @@ export function getRealUserStatus(
   now = serverNowMs()
 ) {
   const seen = Date.parse(profile?.last_seen || '');
-  const fresh = Number.isFinite(seen) && now - seen < PRESENCE_TTL_MS && seen - now < PRESENCE_TTL_MS * 3;
-  const status: UserStatusType =
-    !fresh || !profile || profile.status_presenca === 'offline'
-      ? 'offline'
-      : validPresence(profile.status_presenca)
-        ? profile.status_presenca
-        : 'online';
+  const rawStatus: UserStatusType =
+    profile && validPresence(profile.status_presenca) ? profile.status_presenca : 'online';
+  const sameDay = Number.isFinite(seen) && portalDayKey(seen) === portalDayKey(now);
+  const notFutureSkewed = Number.isFinite(seen) && seen - now < PRESENCE_TTL_MS * 3;
+  // Away ("ausente") preserves the exact last real activity time without heartbeat inflation,
+  // so it stays "Ausente" while within PRESENCE_AWAY_TTL_MS on the same day before becoming Offline.
+  const fresh =
+    rawStatus === 'ausente'
+      ? Number.isFinite(seen) && sameDay && now - seen < PRESENCE_AWAY_TTL_MS && notFutureSkewed
+      : Number.isFinite(seen) && now - seen < PRESENCE_TTL_MS && notFutureSkewed;
+  const status: UserStatusType = !fresh || !profile || rawStatus === 'offline' ? 'offline' : rawStatus;
 
   const labels: Record<UserStatusType, string> = {
     online: 'Online',

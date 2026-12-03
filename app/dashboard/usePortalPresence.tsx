@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
-import { ensureServerClockSynced, serverNowIso } from '../lib/serverClock';
+import { ensureServerClockSynced, serverNowIso, serverNowMs } from '../lib/serverClock';
 import {
   PRESENCE_HEARTBEAT_MS,
   PRESENCE_HIDDEN_GRACE_MS,
@@ -119,6 +119,11 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
       return 'ausente';
     };
 
+    const lastActivityServerIso = () => {
+      const idleElapsedMs = Math.max(0, Date.now() - lastActivity);
+      return new Date(serverNowMs() - idleElapsedMs).toISOString();
+    };
+
     const lease = () => {
       lastLeaseAt = Date.now();
       try {
@@ -176,7 +181,13 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
           const next = effective();
           attemptedStatus = next;
           setStatus(next);
-          if (next === lastStatus && ((!force && next === 'offline') || Date.now() - lastWrite < PRESENCE_HEARTBEAT_MS)) {
+          // Never re-stamp last_seen during idle/away heartbeats: once a user becomes "ausente"
+          // (or "offline"), keep their exact last real interaction timestamp intact until they return.
+          const isStaticAwayOrOffline = next === 'offline' || next === 'ausente';
+          if (
+            next === lastStatus &&
+            ((!force && isStaticAwayOrOffline) || (!isStaticAwayOrOffline && Date.now() - lastWrite < PRESENCE_HEARTBEAT_MS))
+          ) {
             setSync('saved');
             return;
           }
@@ -185,9 +196,11 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
           await ensureServerClockSynced();
           if (!active || departing || signal.aborted) return;
           const patch: { status_presenca: UserStatusType; last_seen?: string } =
-            next === 'offline' && lastStatus === 'offline'
-              ? { status_presenca: 'offline' }
-              : { status_presenca: next, last_seen: serverNowIso() };
+            isStaticAwayOrOffline && lastStatus === next
+              ? { status_presenca: next }
+              : next === 'ausente' || next === 'offline'
+                ? { status_presenca: next, last_seen: lastActivityServerIso() }
+                : { status_presenca: next, last_seen: serverNowIso() };
           const { data, error } = await supabase.from('doodoo_perfis').update(patch)
             .eq('user_id', userId).select('user_id').abortSignal(signal).maybeSingle();
           if (error || !data) throw error || new Error('Presence update not confirmed');
@@ -289,7 +302,8 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
         departing = false;
         acquireWriter();
         hiddenSince = null;
-        lastActivity = Date.now();
+        // Only count as human activity when the window actually has focus (not a locked screen or unfocused window).
+        if (document.hasFocus()) lastActivity = Date.now();
         lease();
         void publish();
       } else {
@@ -305,6 +319,13 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
           }
         }, PRESENCE_HIDDEN_GRACE_MS + 100);
       }
+    };
+
+    // Network reconnect on an idle/locked PC is NOT human activity — never reset lastActivity.
+    const onNetworkOnline = () => {
+      if (departing || manual === 'offline') return;
+      acquireWriter();
+      void publish();
     };
 
     const onStorage = (e: StorageEvent) => {
@@ -349,12 +370,13 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
     acquireWriter();
     void publish(true);
 
-    // Keep heartbeat active even in background tabs so manual statuses (Não incomodar, Ausente, Indisponível)
-    // and backgrounded sessions stay accurate until their presence lease expires.
+    // Keep heartbeat active for active/manual busy statuses; once auto-away or offline,
+    // avoid overwriting last_seen so "Visto hoje às HH:MM" reflects actual last user activity.
     const heartbeat = window.setInterval(() => {
       if (manual === 'offline') return;
       lease();
       acquireWriter();
+      if (effective() === 'ausente' && lastStatus === 'ausente') return;
       void publish();
     }, PRESENCE_HEARTBEAT_MS);
 
@@ -369,7 +391,7 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
     const events = ['pointerdown', 'pointermove', 'keydown', 'touchstart'];
     for (const event of events) window.addEventListener(event, onActivity, { passive: true });
     document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('online', onVisibility);
+    window.addEventListener('online', onNetworkOnline);
     window.addEventListener('focus', onVisibility);
     window.addEventListener('pageshow', onVisibility);
     window.addEventListener('pagehide', onUnload);
@@ -384,7 +406,7 @@ export function usePortalPresence(profile: Profile | null, enabled: boolean): Pr
       clearInterval(idleCheck);
       for (const event of events) window.removeEventListener(event, onActivity);
       document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('online', onVisibility);
+      window.removeEventListener('online', onNetworkOnline);
       window.removeEventListener('focus', onVisibility);
       window.removeEventListener('pageshow', onVisibility);
       window.removeEventListener('pagehide', onUnload);

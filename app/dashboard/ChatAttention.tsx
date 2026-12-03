@@ -54,9 +54,17 @@ export default function ChatAttention({ userId }: { userId: string }) {
       const notice = (event as CustomEvent<ChatAttentionNotice>).detail;
       if (!notice?.id || notice.senderId === userId || seen.current.has(notice.id)) return;
       seen.current.add(notice.id);
+      if (seen.current.size > 200) {
+        const oldest = seen.current.values().next().value;
+        if (oldest) seen.current.delete(oldest);
+      }
       const key = notice.senderId + ':' + notice.channelId;
       const now = Date.now();
       if (now - (last.current.get(key) || 0) < 60000) return;
+      if (last.current.size > 200) {
+        const oldest = last.current.keys().next().value;
+        if (oldest) last.current.delete(oldest);
+      }
       last.current.set(key, now);
       setQueue((prev) => [...prev, notice].slice(-5));
     };
@@ -72,6 +80,10 @@ export default function ChatAttention({ userId }: { userId: string }) {
       const buzz = (event as CustomEvent<ChatBuzzNotice>).detail;
       if (!buzz?.id || buzz.senderId === userId || seenBuzz.current.has(buzz.id)) return;
       seenBuzz.current.add(buzz.id);
+      if (seenBuzz.current.size > 200) {
+        const oldest = seenBuzz.current.values().next().value;
+        if (oldest) seenBuzz.current.delete(oldest);
+      }
 
       // Respect "Não incomodar" (ocupado): no screen shake, sound, vibration, or modal overlay.
       if (document.documentElement?.dataset?.userPresence === 'ocupado') return;
@@ -79,6 +91,10 @@ export default function ChatAttention({ userId }: { userId: string }) {
       const key = buzz.senderId + ':' + buzz.channelId;
       const now = Date.now();
       if (now - (lastBuzz.current.get(key) || 0) < 10000) return;
+      if (lastBuzz.current.size > 200) {
+        const oldest = lastBuzz.current.keys().next().value;
+        if (oldest) lastBuzz.current.delete(oldest);
+      }
       lastBuzz.current.set(key, now);
 
       // 1. Shake the portal window AND overlay modal (Spark / MSN Nudge effect)

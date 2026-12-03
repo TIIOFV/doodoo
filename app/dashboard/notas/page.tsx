@@ -1038,6 +1038,7 @@ export default function AnotacoesPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      void drafts.flushAll();
                       setSelectedNoteId(null);
                       setFocusMode(false);
                     }}
@@ -1141,6 +1142,18 @@ export default function AnotacoesPage() {
                       }}
                     >
                       <Download size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Fechar anotação"
+                      title="Fechar anotação"
+                      onClick={() => {
+                        void drafts.flushAll();
+                        setSelectedNoteId(null);
+                        setFocusMode(false);
+                      }}
+                    >
+                      <X size={15} />
                     </button>
                   </div>
                 </div>

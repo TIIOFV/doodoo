@@ -549,6 +549,11 @@
   }
 }
 
+.chat-workspace .chat-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 68px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .chat-workspace .chat-bubble,
   .chat-workspace .chat-typing-bubble,

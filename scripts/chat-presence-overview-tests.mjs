@@ -39,7 +39,7 @@ await test('same-user tabs keep a visible session online and synchronize manual 
 });
 
 await test('peer does not become away between heartbeats and stale presence expires on screen',async(s,open)=>{
- s.b.status_presenca='online';s.b.last_seen=new Date(Date.now()-50000).toISOString();const p=await open();await chat(p);await p.getByPlaceholder('Iniciar ou procurar conversa...').fill('Bruno');await p.getByText('Bruno Teste',{exact:true}).first().click();await p.locator('.chat-conversation-header').getByText(/Online/).waitFor();await p.clock.install();await p.clock.fastForward(135000);await p.locator('.chat-conversation-header').getByText(/Offline/).waitFor();assert.equal(s.b.status_presenca,'online','display expiry must not mutate peer profile');
+ s.b.status_presenca='online';s.b.last_seen=new Date(Date.now()-50000).toISOString();const p=await open();await chat(p);await p.getByPlaceholder('Iniciar ou procurar conversa...').fill('Bruno');await p.getByText('Bruno Teste',{exact:true}).first().click();await p.locator('.chat-conversation-header').getByText(/Online/).waitFor();await p.clock.install();await p.clock.fastForward(255000);await p.locator('.chat-conversation-header').getByText(/Offline/).waitFor();assert.equal(s.b.status_presenca,'online','display expiry must not mutate peer profile');
 });
 
 await test('typing stays visible through long input, stops on blur and switching does not publish saved drafts',async(s,open)=>{
@@ -77,7 +77,7 @@ await test('three tabs share acknowledged heartbeats, manual offline and writer 
  const patches=()=>s.requests.filter(item=>item.table==='doodoo_perfis'&&item.method==='PATCH').length;
  const synced=async page=>poll(async()=>await page.getByLabel('Meu status no chat').getAttribute('aria-busy')==='false','presence did not settle');
  await Promise.all([synced(p),synced(q),synced(r)]);assert.equal(patches(),1);
- await p.clock.fastForward(65000);await poll(()=>patches()>=2,'shared heartbeat missing');await Promise.all([synced(p),synced(q),synced(r)]);
+ await p.clock.fastForward(125000);await poll(()=>patches()>=2,'shared heartbeat missing');await Promise.all([synced(p),synced(q),synced(r)]);
  const clocks=await Promise.all([p,q,r].map(tab=>tab.evaluate(id=>({now:Date.now(),locks:!!navigator.locks,confirmed:localStorage.getItem('doodoo:presence:'+id+':confirmed')}),s.a.user_id)));
  assert.equal(patches(),2,JSON.stringify({writes,clocks}));
  await p.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'hidden'});document.dispatchEvent(new Event('visibilitychange'));});
@@ -85,7 +85,7 @@ await test('three tabs share acknowledged heartbeats, manual offline and writer 
  await p.getByLabel('Meu status no chat').selectOption('offline');await poll(()=>s.a.status_presenca==='offline','offline missing');await synced(p);
  const seen=s.a.last_seen;await p.clock.fastForward(120000);assert.equal(patches(),3,JSON.stringify(writes));assert.equal(s.a.last_seen,seen);
  await q.getByLabel('Meu status no chat').selectOption('ocupado');await poll(()=>s.a.status_presenca==='ocupado','manual busy missing');await synced(q);assert.equal(patches(),4);
- await q.close();await p.clock.fastForward(65000);await poll(()=>patches()>=5,'remaining tabs did not renew presence');assert.equal(patches(),5);assert.equal(s.a.status_presenca,'ocupado');
+ await q.close();await p.clock.fastForward(125000);await poll(()=>patches()>=5,'remaining tabs did not renew presence');assert.equal(patches(),5);assert.equal(s.a.status_presenca,'ocupado');
 });
 
 await test('presence remains writable when Web Locks and presence storage are unavailable',async(s,open)=>{
